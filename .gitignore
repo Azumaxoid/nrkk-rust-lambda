@@ -1,0 +1,15 @@
+/target
+
+# CDK
+node_modules/
+cdk.out/
+*.js
+*.d.ts
+!jest.config.js
+
+# npm
+package-lock.json
+npm-debug.log*
+Cargo.lock
+*.pdb
+.DS_Store
