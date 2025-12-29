@@ -1,5 +1,5 @@
 [workspace]
-members = ["."]
+members = [".", "nrkk-telemetry", "nrkk-telemetry-macros"]
 
 [package]
 name = "nrkk-rust-lambda"
@@ -51,6 +51,10 @@ backtrace = "0.3"
 async-trait = "0.1"
 futures = "0.3"
 
+# Telemetry crate (internal)
+nrkk-telemetry = { path = "./nrkk-telemetry" }
+nrkk-telemetry-macros = { path = "./nrkk-telemetry-macros" }
+
 
 [dev-dependencies]
 tokio-test = "0.4"
@@ -67,16 +71,12 @@ path = "src/bin/server.rs"
 name = "simple_server"
 path = "src/bin/simple_server.rs"
 
-[[bin]]
-name = "test_histogram_newrelic"
-path = "examples/test_histogram_newrelic.rs"
-
 [[example]]
 name = "telemetry_manager_example"
 path = "examples/telemetry_manager_example.rs"
 
 [[example]]
-name = "enhanced_instrument_example"
-path = "examples/enhanced_instrument_example.rs"
+name = "telemetry_macros_example"
+path = "examples/telemetry_macros_example.rs"
 
 

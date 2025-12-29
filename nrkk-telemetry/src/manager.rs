@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use opentelemetry::KeyValue;
-use crate::telemetry::traits::{MetricsProvider, TracingProvider, LoggingProvider};
-use crate::telemetry::factory::{TelemetryFactory, TelemetryType};
+use crate::traits::{MetricsProvider, TracingProvider, LoggingProvider};
+use crate::factory::{TelemetryFactory, TelemetryType};
 
 /// テレメトリー設定
 #[derive(Debug, Clone)]

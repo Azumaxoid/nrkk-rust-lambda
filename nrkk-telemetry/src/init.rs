@@ -1,4 +1,4 @@
-use crate::telemetry::{TelemetryManager, TelemetryConfig};
+use crate::{TelemetryManager, TelemetryConfig};
 use std::sync::OnceLock;
 
 static TELEMETRY_MANAGER: OnceLock<TelemetryManager> = OnceLock::new();

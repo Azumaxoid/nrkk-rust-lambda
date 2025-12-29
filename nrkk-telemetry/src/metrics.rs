@@ -1,4 +1,4 @@
-use crate::telemetry::init::get_telemetry_manager;
+use crate::init::get_telemetry_manager;
 
 /// メトリクスを記録するためのヘルパー関数
 /// TelemetryManagerを使用

@@ -1,5 +1,6 @@
 use lambda_runtime::{run, service_fn, Error};
-use nrkk_rust_lambda::{function_handler, telemetry};
+use nrkk_rust_lambda::function_handler;
+use nrkk_telemetry as telemetry;
 use log::info;
 
 #[tokio::main]

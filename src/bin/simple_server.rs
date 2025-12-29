@@ -6,7 +6,7 @@ use serde_json::json;
 use tokio;
 use log::{info, error};
 use tracing::instrument;
-use nrkk_rust_lambda::telemetry;
+use nrkk_telemetry as telemetry;
 
 #[tokio::main]
 async fn main() {

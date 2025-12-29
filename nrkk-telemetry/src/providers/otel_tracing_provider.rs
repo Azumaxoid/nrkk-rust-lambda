@@ -1,6 +1,5 @@
-use crate::telemetry::traits::TracingProvider;
-use crate::telemetry::manager::TelemetryConfig;
-use crate::telemetry::processors::TransactionNameLayer;
+use crate::traits::TracingProvider;
+use crate::manager::TelemetryConfig;
 use opentelemetry::{global, KeyValue};
 use opentelemetry_otlp::WithExportConfig;
 use opentelemetry_sdk::{
@@ -62,8 +61,6 @@ impl TracingProvider for OtelTracingProvider {
         let telemetry_layer = tracing_opentelemetry::layer()
             .with_tracer(tracer);
 
-        let transaction_layer = TransactionNameLayer::new();
-
         let env_filter = EnvFilter::try_from_default_env()
             .unwrap_or_else(|_| {
                 EnvFilter::new("info")
@@ -79,7 +76,6 @@ impl TracingProvider for OtelTracingProvider {
                     .with_thread_names(true)
                     .json()
             )
-            .with(transaction_layer)
             .with(telemetry_layer)
             .init();
 

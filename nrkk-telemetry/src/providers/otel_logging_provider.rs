@@ -1,6 +1,6 @@
 use log::{info, error, debug};
-use crate::telemetry::traits::LoggingProvider;
-use crate::telemetry::manager::TelemetryConfig;
+use crate::traits::LoggingProvider;
+use crate::manager::TelemetryConfig;
 use std::future::Future;
 use std::pin::Pin;
 

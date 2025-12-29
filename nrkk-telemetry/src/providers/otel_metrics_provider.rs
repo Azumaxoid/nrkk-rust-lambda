@@ -1,6 +1,6 @@
 use opentelemetry::{global, KeyValue};
-use crate::telemetry::traits::MetricsProvider;
-use crate::telemetry::manager::TelemetryConfig;
+use crate::traits::MetricsProvider;
+use crate::manager::TelemetryConfig;
 use opentelemetry_otlp::WithExportConfig;
 use opentelemetry_sdk::Resource;
 use opentelemetry_semantic_conventions as semcov;

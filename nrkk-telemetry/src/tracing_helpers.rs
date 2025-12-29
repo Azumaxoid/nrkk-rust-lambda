@@ -1,5 +1,5 @@
 use opentelemetry::KeyValue;
-use crate::telemetry::init::get_telemetry_manager;
+use crate::init::get_telemetry_manager;
 
 /// カスタムメトリクスを記録するためのヘルパー関数
 /// TelemetryManagerを使用

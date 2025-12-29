@@ -1,9 +1,7 @@
 pub mod models;
 pub mod services;
 pub mod errors;
-pub mod macros;
 pub mod utils;
-pub mod telemetry;
 
 use lambda_runtime::{Error, LambdaEvent};
 use models::{Request, Response, ApiGatewayRequest, ApiGatewayResponse};

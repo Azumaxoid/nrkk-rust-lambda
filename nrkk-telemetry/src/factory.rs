@@ -1,9 +1,9 @@
 use std::sync::Arc;
-use crate::telemetry::traits::{MetricsProvider, TracingProvider, LoggingProvider};
-use crate::telemetry::providers::{
+use crate::traits::{MetricsProvider, TracingProvider, LoggingProvider};
+use crate::providers::{
     OtelMetricsProvider, OtelTracingProvider, OtelLoggingProvider
 };
-use crate::telemetry::manager::TelemetryConfig;
+use crate::manager::TelemetryConfig;
 
 /// テレメトリープロバイダーの種類
 #[derive(Debug, Clone)]

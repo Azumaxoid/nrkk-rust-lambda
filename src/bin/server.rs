@@ -3,10 +3,8 @@ use axum::{
     routing::{get, post},
     Router,
 };
-use nrkk_rust_lambda::{
-    models::Request,
-    telemetry,
-};
+use nrkk_rust_lambda::models::Request;
+use nrkk_telemetry::{self as telemetry, instrument_handler};
 use serde_json::{json, Value};
 use tokio::net::TcpListener;
 use tower_http::cors::CorsLayer;
@@ -57,34 +55,29 @@ async fn main() {
     result.unwrap();
 }
 
-#[instrument(
-    skip_all,
-    name = "POST /",
+#[instrument_handler(
+    route = "/",
+    method = "POST",
+    level = "info",
     fields(
-        http.request.method = "POST",
-        http.route = "/",
         user.id = %request.user_id,
         tenant.id = %request.tenant_id,
         action = %request.action,
         http.response.status_code = tracing::field::Empty,
         result = tracing::field::Empty,
         transaction.name = tracing::field::Empty
-    )
+    ),
+    skip_all
 )]
 #[axum::debug_handler]
 async fn handle_request(Json(request): Json<Request>) -> Json<Value> {
     let start_time = std::time::Instant::now();
-    
-    // transaction.nameを設定
-    tracing::Span::current().record("transaction.name", "WebTransaction/server/POST /");
 
     info!("📨 Handling general request for user: {}", request.user_id);
     
     match nrkk_rust_lambda::process_root_logic(&request).await {
         Ok(response) => {
             let duration_ms = start_time.elapsed().as_millis() as f64;
-            tracing::Span::current().record("http.response.status_code", 200);
-            tracing::Span::current().record("result", "success");
             
             // メトリクスを記録
             telemetry::record_request_metrics("/", "POST", 200, duration_ms);
@@ -97,8 +90,6 @@ async fn handle_request(Json(request): Json<Request>) -> Json<Value> {
         }
         Err(e) => {
             let duration_ms = start_time.elapsed().as_millis() as f64;
-            tracing::Span::current().record("http.response.status_code", 500);
-            tracing::Span::current().record("result", "error");
             telemetry::record_error_in_span(e.as_ref());
             
             // エラーメトリクスを記録
@@ -113,34 +104,28 @@ async fn handle_request(Json(request): Json<Request>) -> Json<Value> {
     }
 }
 
-#[instrument(
-    skip_all,
-    name = "POST /users",
+#[instrument_handler(
+    route = "/users",
+    method = "POST",
+    level = "info",
     fields(
-        http.request.method = "POST",
-        http.route = "/users",
         user.id = %request.user_id,
         tenant.id = %request.tenant_id,
         action = %request.action,
         http.response.status_code = tracing::field::Empty,
-        result = tracing::field::Empty,
-        transaction.name = tracing::field::Empty
-    )
+        result = tracing::field::Empty
+    ),
+    skip_all
 )]
 #[axum::debug_handler]
 async fn handle_users_request(Json(request): Json<Request>) -> Json<Value> {
     let start_time = std::time::Instant::now();
-    
-    // transaction.nameを設定
-    tracing::Span::current().record("transaction.name", "WebTransaction/server/POST /users");
     
     info!("👤 Handling users request for user: {}", request.user_id);
     
     match nrkk_rust_lambda::process_users_logic(&request).await {
         Ok(response) => {
             let duration_ms = start_time.elapsed().as_millis() as f64;
-            tracing::Span::current().record("http.response.status_code", 200);
-            tracing::Span::current().record("result", "success");
             
             telemetry::record_request_metrics("/users", "POST", 200, duration_ms);
             
@@ -152,8 +137,6 @@ async fn handle_users_request(Json(request): Json<Request>) -> Json<Value> {
         }
         Err(e) => {
             let duration_ms = start_time.elapsed().as_millis() as f64;
-            tracing::Span::current().record("http.response.status_code", 500);
-            tracing::Span::current().record("result", "error");
             telemetry::record_error_in_span(e.as_ref());
             
             telemetry::record_request_metrics("/users", "POST", 500, duration_ms);
@@ -185,16 +168,11 @@ async fn handle_users_request(Json(request): Json<Request>) -> Json<Value> {
 async fn handle_orders_request(Json(request): Json<Request>) -> Json<Value> {
     let start_time = std::time::Instant::now();
     
-    // transaction.nameを設定
-    tracing::Span::current().record("transaction.name", "WebTransaction/server/POST /orders");
-    
     info!("🛒 Handling orders request for user: {}", request.user_id);
     
     match nrkk_rust_lambda::process_orders_logic(&request).await {
         Ok(response) => {
             let duration_ms = start_time.elapsed().as_millis() as f64;
-            tracing::Span::current().record("http.response.status_code", 200);
-            tracing::Span::current().record("result", "success");
             
             telemetry::record_request_metrics("/orders", "POST", 200, duration_ms);
             
@@ -206,8 +184,6 @@ async fn handle_orders_request(Json(request): Json<Request>) -> Json<Value> {
         }
         Err(e) => {
             let duration_ms = start_time.elapsed().as_millis() as f64;
-            tracing::Span::current().record("http.response.status_code", 500);
-            tracing::Span::current().record("result", "error");
             telemetry::record_error_in_span(e.as_ref());
             
             telemetry::record_request_metrics("/orders", "POST", 500, duration_ms);
@@ -238,9 +214,6 @@ async fn handle_orders_request(Json(request): Json<Request>) -> Json<Value> {
 #[axum::debug_handler]
 async fn handle_analytics_request(Json(request): Json<Request>) -> Json<Value> {
     let start_time = std::time::Instant::now();
-    
-    // transaction.nameを設定
-    tracing::Span::current().record("transaction.name", "WebTransaction/server/POST /analytics");
     
     info!("📊 Handling analytics request for user: {}", request.user_id);
     
@@ -292,9 +265,6 @@ async fn handle_analytics_request(Json(request): Json<Request>) -> Json<Value> {
 #[axum::debug_handler]
 async fn handle_notifications_request(Json(request): Json<Request>) -> Json<Value> {
     let start_time = std::time::Instant::now();
-    
-    // transaction.nameを設定
-    tracing::Span::current().record("transaction.name", "WebTransaction/server/POST /notifications");
     
     info!("🔔 Handling notifications request for user: {}", request.user_id);
     
