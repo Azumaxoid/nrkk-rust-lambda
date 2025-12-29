@@ -1,0 +1,182 @@
+use std::sync::Arc;
+use opentelemetry::KeyValue;
+use crate::telemetry::traits::{MetricsProvider, TracingProvider, LoggingProvider};
+use crate::telemetry::factory::{TelemetryFactory, TelemetryType};
+
+/// テレメトリー設定
+#[derive(Debug, Clone)]
+pub struct TelemetryConfig {
+    pub service_name: String,
+    pub service_version: String,
+    pub otel_endpoint: String,
+    pub environment: String,
+    pub telemetry_type: TelemetryType,
+}
+
+impl TelemetryConfig {
+    pub fn new(service_name: &str) -> Self {
+        Self {
+            service_name: service_name.to_string(),
+            service_version: std::env::var("OTEL_SERVICE_VERSION")
+                .unwrap_or_else(|_| "0.1.0".to_string()),
+            otel_endpoint: std::env::var("OTEL_EXPORTER_OTLP_ENDPOINT")
+                .unwrap_or_else(|_| "http://localhost:4317".to_string()),
+            environment: std::env::var("ENVIRONMENT")
+                .unwrap_or_else(|_| "development".to_string()),
+            telemetry_type: TelemetryType::OpenTelemetry,
+        }
+    }
+
+    pub fn with_endpoint(mut self, endpoint: &str) -> Self {
+        self.otel_endpoint = endpoint.to_string();
+        self
+    }
+
+    pub fn with_version(mut self, version: &str) -> Self {
+        self.service_version = version.to_string();
+        self
+    }
+
+    pub fn with_environment(mut self, environment: &str) -> Self {
+        self.environment = environment.to_string();
+        self
+    }
+}
+
+/// テレメトリーマネージャー
+/// 各プロバイダーの初期化とライフサイクルを管理
+pub struct TelemetryManager {
+    metrics_provider: Arc<dyn MetricsProvider>,
+    tracing_provider: Arc<dyn TracingProvider>,
+    logging_provider: Arc<dyn LoggingProvider>,
+    config: TelemetryConfig,
+}
+
+impl TelemetryManager {
+    /// 新しいTelemetryManagerを作成
+    pub fn new(config: TelemetryConfig) -> Self {
+        let metrics_provider = TelemetryFactory::create_metrics_provider(
+            config.telemetry_type.clone(),
+            config.service_name.clone(),
+            config.clone(),
+        );
+        
+        let tracing_provider = TelemetryFactory::create_tracing_provider(
+            config.telemetry_type.clone(),
+            config.clone(),
+        );
+        
+        let logging_provider = TelemetryFactory::create_logging_provider(
+            config.telemetry_type.clone(),
+            config.clone(),
+        );
+
+        Self {
+            metrics_provider,
+            tracing_provider,
+            logging_provider,
+            config,
+        }
+    }
+
+    /// 全プロバイダーを初期化
+    pub fn init(&self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        log::info!("Initializing telemetry for service: {}", self.config.service_name);
+        
+        // 順序重要: tracing -> metrics -> logging
+        self.tracing_provider.init()?;
+        log::info!("✅ Tracing provider initialized");
+        
+        self.metrics_provider.init()?;
+        log::info!("✅ Metrics provider initialized");
+        
+        self.logging_provider.init()?;
+        log::info!("✅ Logging provider initialized");
+        
+        log::info!("🚀 Telemetry initialization completed");
+        log::info!("📊 Metrics endpoint: {}", self.config.otel_endpoint);
+        log::info!("🔍 Tracing endpoint: {}", self.config.otel_endpoint);
+        log::info!("🌍 Environment: {}", self.config.environment);
+        
+        Ok(())
+    }
+
+    /// 全プロバイダーをシャットダウン
+    pub async fn shutdown(&self) {
+        log::info!("Shutting down telemetry...");
+        
+        // 逆順でシャットダウン
+        self.logging_provider.shutdown().await;
+        self.metrics_provider.shutdown().await;
+        self.tracing_provider.shutdown().await;
+        log::info!("🛑 Telemetry shutdown completed");
+    }
+
+    // === メトリクス関連のメソッド ===
+    pub fn record_request_metrics(&self, endpoint: &str, method: &str, status_code: u16, duration_ms: f64) {
+        self.metrics_provider.record_request_metrics(endpoint, method, status_code, duration_ms);
+    }
+
+    pub fn record_custom_metric(&self, name: &str, value: f64, attributes: Vec<KeyValue>) {
+        self.metrics_provider.record_custom_metric(name, value, attributes);
+    }
+
+    pub fn record_active_requests(&self, method: &str, increment: bool) {
+        self.metrics_provider.record_active_requests(method, increment);
+    }
+
+    pub fn record_request_body_size(&self, method: &str, endpoint: &str, size_bytes: u64) {
+        self.metrics_provider.record_request_body_size(method, endpoint, size_bytes);
+    }
+
+    pub fn record_response_body_size(&self, method: &str, endpoint: &str, status_code: u16, size_bytes: u64) {
+        self.metrics_provider.record_response_body_size(method, endpoint, status_code, size_bytes);
+    }
+
+    // === トレーシング関連のメソッド ===
+    pub fn record_error_in_span(&self, error: &dyn std::error::Error) {
+        self.tracing_provider.record_error_in_span(error);
+    }
+
+    pub fn record_http_request(&self, method: &str, path: &str, status_code: u16) {
+        self.tracing_provider.record_http_request(method, path, status_code);
+    }
+
+    pub fn record_user_info(&self, user_id: &str, tenant_id: &str) {
+        self.tracing_provider.record_user_info(user_id, tenant_id);
+    }
+
+    // === ログ関連のメソッド ===
+    pub fn log_info(&self, message: &str) {
+        self.logging_provider.log_info(message);
+    }
+
+    pub fn log_error(&self, message: &str) {
+        self.logging_provider.log_error(message);
+    }
+
+    pub fn log_debug(&self, message: &str) {
+        self.logging_provider.log_debug(message);
+    }
+
+    // === 設定情報の取得 ===
+    pub fn service_name(&self) -> &str {
+        &self.config.service_name
+    }
+
+    pub fn service_version(&self) -> &str {
+        &self.config.service_version
+    }
+
+    pub fn otel_endpoint(&self) -> &str {
+        &self.config.otel_endpoint
+    }
+
+    pub fn environment(&self) -> &str {
+        &self.config.environment
+    }
+}
+
+// スレッドセーフティのためのSend + Syncの実装
+unsafe impl Send for TelemetryManager {}
+unsafe impl Sync for TelemetryManager {}

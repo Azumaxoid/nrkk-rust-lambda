@@ -1,4 +1,5 @@
-use tracing::{info, instrument};
+use log::info;
+use tracing::instrument;
 use std::time::Duration;
 
 /// 遅延処理のユーティリティ

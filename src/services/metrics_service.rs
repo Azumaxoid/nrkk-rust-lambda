@@ -1,4 +1,5 @@
-use tracing::{info, instrument};
+use log::info;
+use tracing::instrument;
 
 pub struct MetricsService;
 

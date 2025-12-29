@@ -1,6 +1,7 @@
 use crate::errors::AppError;
 use crate::log_trace;
-use tracing::{info, instrument, debug, warn};
+use log::{info, debug, warn};
+use tracing::instrument;
 
 pub struct AuthService;
 

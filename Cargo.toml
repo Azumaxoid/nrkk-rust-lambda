@@ -1,3 +1,6 @@
+[workspace]
+members = ["."]
+
 [package]
 name = "nrkk-rust-lambda"
 version = "0.1.0"
@@ -18,9 +21,21 @@ serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 anyhow = "1.0"
 thiserror = "1.0"
+log = "0.4"
 tracing = { version = "0.1", features = ["attributes", "log"] }
 tracing-subscriber = { version = "0.3", features = ["env-filter", "registry", "fmt", "ansi", "json"] }
 reqwest = { version = "0.11", features = ["json"] }
+
+# OpenTelemetry dependencies v0.20
+opentelemetry = { version = "0.20", features = ["trace", "metrics", "logs"] }
+opentelemetry_sdk = { version = "0.20", features = ["trace", "metrics", "logs", "rt-tokio"] }
+opentelemetry-otlp = { version = "0.13", features = ["trace", "metrics", "logs", "grpc-tonic"] }
+opentelemetry-semantic-conventions = "0.12"
+opentelemetry_api = "0.20"
+opentelemetry-appender-log = "0.2"
+tracing-opentelemetry = "0.21"
+opentelemetry-appender-tracing = "0.2"
+tonic = "0.9"
 
 uuid = { version = "1.0", features = ["v4"] }
 rand = "0.8"
@@ -34,6 +49,7 @@ hyper = { version = "0.14", features = ["full"] }
 backtrace = "0.3"
 # Async trait support
 async-trait = "0.1"
+futures = "0.3"
 
 
 [dev-dependencies]
@@ -50,5 +66,17 @@ path = "src/bin/server.rs"
 [[bin]]
 name = "simple_server"
 path = "src/bin/simple_server.rs"
+
+[[bin]]
+name = "test_histogram_newrelic"
+path = "examples/test_histogram_newrelic.rs"
+
+[[example]]
+name = "telemetry_manager_example"
+path = "examples/telemetry_manager_example.rs"
+
+[[example]]
+name = "enhanced_instrument_example"
+path = "examples/enhanced_instrument_example.rs"
 
 

@@ -3,6 +3,7 @@ pub mod services;
 pub mod errors;
 pub mod macros;
 pub mod utils;
+pub mod telemetry;
 
 use lambda_runtime::{Error, LambdaEvent};
 use models::{Request, Response, ApiGatewayRequest, ApiGatewayResponse};
@@ -13,7 +14,8 @@ use services::{
     data_service::DataService,
     validation_service::ValidationService,
 };
-use tracing::{info, error, instrument};
+use log::{info, error};
+use tracing::instrument;
 use std::collections::HashMap;
 
 

@@ -1,0 +1,94 @@
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+
+processors:
+  batch:
+    timeout: 1s
+    send_batch_size: 1024
+    send_batch_max_size: 2048
+  
+  resource:
+    attributes:
+      - key: service.name
+        value: nrkk-rust-lambda
+        action: upsert
+      - key: service.version
+        value: 0.1.0
+        action: upsert
+
+  # 【必須対応③】cumulative → delta変換（最重要）
+  # Rust SDK 0.20はcumulativeしか出力できないため、Collector側で変換必須
+  # すべてのHistogramメトリクスを変換（最も安全なアプローチ）
+  cumulativetodelta:
+
+  # span.kindをinternalからserverに変換するプロセッサー
+  transform:
+    trace_statements:
+      - context: span
+        statements:
+          # transaction.nameが設定されているスパンをserverに変更
+          - set(kind, SPAN_KIND_SERVER) where attributes["transaction.name"] != nil
+          # HTTPハンドラー名を含むスパンをserverに変更
+          - set(kind, SPAN_KIND_SERVER) where name == "POST /"
+          - set(kind, SPAN_KIND_SERVER) where name == "POST /users"
+          - set(kind, SPAN_KIND_SERVER) where name == "POST /orders"
+          - set(kind, SPAN_KIND_SERVER) where name == "POST /analytics"
+          - set(kind, SPAN_KIND_SERVER) where name == "POST /notifications"
+          - set(kind, SPAN_KIND_SERVER) where name == "POST /admin"
+          - set(kind, SPAN_KIND_SERVER) where name == "GET /health"
+
+exporters:
+  # Console exporter for development
+  debug:
+    verbosity: detailed
+  
+  # OTLP exporter for Jaeger (using OTLP protocol)
+  otlp/jaeger:
+    endpoint: http://jaeger:4317
+    tls:
+      insecure: true
+  
+  # Prometheus exporter for metrics
+  prometheus:
+    endpoint: "0.0.0.0:8889"
+
+  # New Relic OTLP exporter for traces and metrics
+  otlp/newrelic:
+    endpoint: https://otlp.nr-data.net:4317
+    headers:
+      api-key: ${NEW_RELIC_LICENSE_KEY}
+    tls:
+      insecure: false
+    # New Relic用の送信間隔設定
+    sending_queue:
+      queue_size: 1000
+    retry_on_failure:
+      enabled: true
+      initial_interval: 10s
+      max_interval: 60s
+      max_elapsed_time: 300s
+
+service:
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [resource, transform, batch]
+      exporters: [debug, otlp/jaeger, otlp/newrelic]
+    
+    metrics:
+      receivers: [otlp]
+      # 【重要】cumulativetodeltaプロセッサーを追加
+      processors: [resource, cumulativetodelta, batch]
+      exporters: [debug, prometheus, otlp/newrelic]
+    
+    logs:
+      receivers: [otlp]
+      processors: [resource, batch]
+      exporters: [debug, otlp/newrelic]
+
+  extensions: []
