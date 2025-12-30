@@ -36,14 +36,14 @@ impl MetricsProvider for OtelMetricsProvider {
         info!("Initializing OpenTelemetry metrics with service: {}, endpoint: {}", 
               self.config.service_name, self.config.otel_endpoint);
 
-        // リソース情報を設定
+        // Set resource information
         let resource = Resource::new(vec![
             KeyValue::new(semcov::resource::SERVICE_NAME, self.config.service_name.clone()),
             KeyValue::new(semcov::resource::SERVICE_VERSION, self.config.service_version.clone()),
             KeyValue::new("deployment.environment", self.config.environment.clone()),
         ]);
 
-        // メトリクスパイプラインを設定
+        // Set up metrics pipeline
         let meter_provider = opentelemetry_otlp::new_pipeline()
             .metrics(opentelemetry_sdk::runtime::Tokio)
             .with_exporter(
@@ -56,7 +56,7 @@ impl MetricsProvider for OtelMetricsProvider {
             .with_period(Duration::from_secs(5)) // 5秒間隔（必須：1分以下）
             .build()?;
 
-        // グローバルメータープロバイダーを設定
+        // Set global meter provider
         global::set_meter_provider(meter_provider);
 
         info!("✅ OpenTelemetry metrics initialized successfully");

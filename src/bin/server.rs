@@ -8,7 +8,7 @@ use nrkk_telemetry::{self as telemetry, instrument_handler};
 use serde_json::{json, Value};
 use tokio::net::TcpListener;
 use tower_http::cors::CorsLayer;
-use log::{info, error};
+use log::{info, error, warn};
 use tracing::instrument;
 
 #[tokio::main]
@@ -16,10 +16,17 @@ async fn main() {
     // OpenTelemetryを初期化
     if let Err(e) = telemetry::init_telemetry() {
         eprintln!("Failed to initialize OpenTelemetry: {}", e);
-        // OpenTelemetryの初期化に失敗してもアプリケーションは継続
-        tracing_subscriber::fmt()
+        eprintln!("Falling back to basic logging...");
+        // OpenTelemetryの初期化に失敗した場合のフォールバック
+        // ただし、すでにsubscriberが設定されている場合はスキップ
+        if std::env::var("RUST_LOG").is_err() {
+            std::env::set_var("RUST_LOG", "info");
+        }
+        
+        // try_init()を使用して、すでに初期化されている場合はエラーを無視
+        let _ = tracing_subscriber::fmt()
             .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
-            .init();
+            .try_init();
     }
 
     info!("🚀 Starting HTTP server with OpenTelemetry...");
@@ -35,9 +42,27 @@ async fn main() {
         .route("/health", get(health_check))
         .layer(CorsLayer::permissive());
 
-    // サーバーを起動
-    let listener = TcpListener::bind("0.0.0.0:3000").await.unwrap();
-    info!("🌐 Server listening on http://0.0.0.0:3000");
+    // サーバーを起動（ポートが使用中の場合は別のポートを試す）
+    let mut port = 3000;
+    let listener = loop {
+        match TcpListener::bind(format!("0.0.0.0:{}", port)).await {
+            Ok(listener) => break listener,
+            Err(e) if e.kind() == std::io::ErrorKind::AddrInUse => {
+                warn!("⚠️ Port {} is already in use, trying port {}", port, port + 1);
+                port += 1;
+                if port > 3010 {
+                    error!("❌ Could not find available port between 3000-3010");
+                    std::process::exit(1);
+                }
+            }
+            Err(e) => {
+                error!("❌ Failed to bind to port {}: {}", port, e);
+                std::process::exit(1);
+            }
+        }
+    };
+    
+    info!("🌐 Server listening on http://0.0.0.0:{}", port);
     info!("📋 Available endpoints:");
     info!("   POST /              - Process general request");
     info!("   POST /users         - Process users request");
@@ -52,7 +77,10 @@ async fn main() {
     // シャットダウン時にOpenTelemetryをクリーンアップ
     telemetry::shutdown_telemetry().await;
 
-    result.unwrap();
+    if let Err(e) = result {
+        error!("❌ Server error: {}", e);
+        std::process::exit(1);
+    }
 }
 
 #[instrument_handler(

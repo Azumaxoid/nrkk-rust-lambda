@@ -13,8 +13,8 @@ thiserror = "1.0"
 log = "0.4"
 
 # Tracing dependencies
-tracing = { version = "0.1", features = ["attributes", "log"] }
-tracing-subscriber = { version = "0.3", features = ["env-filter", "registry", "fmt", "ansi", "json"] }
+tracing = { version = "0.1", features = ["attributes"] }
+tracing-subscriber = { version = "0.3", features = ["env-filter", "registry", "fmt", "ansi", "json", "std", "time"] }
 
 # OpenTelemetry dependencies v0.20
 opentelemetry = { version = "0.20", features = ["trace", "metrics", "logs"] }
@@ -22,9 +22,9 @@ opentelemetry_sdk = { version = "0.20", features = ["trace", "metrics", "logs", 
 opentelemetry-otlp = { version = "0.13", features = ["trace", "metrics", "logs", "grpc-tonic"] }
 opentelemetry-semantic-conventions = "0.12"
 opentelemetry_api = "0.20"
-opentelemetry-appender-log = "0.2"
+opentelemetry-appender-log = "0.1"
 tracing-opentelemetry = "0.21"
-opentelemetry-appender-tracing = "0.2"
+opentelemetry-appender-tracing = "0.1"
 tonic = "0.9"
 
 # Async trait support

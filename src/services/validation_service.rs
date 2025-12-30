@@ -6,8 +6,8 @@ use tracing::instrument;
 pub struct ValidationService;
 
 impl ValidationService {
-    /// リクエストの検証
-    /// 意図的なエラーを含む：配列の範囲外アクセス、Null参照など
+    /// Request validation
+    /// Includes intentional errors: array out-of-bounds access, null reference, etc.
     #[instrument(
         name = "validation_service.validate_request",
         fields(

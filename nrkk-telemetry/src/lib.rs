@@ -1,4 +1,4 @@
-// Telemetryモジュールをエクスポート
+// Export telemetry modules
 pub mod init;
 pub mod metrics;
 pub mod tracing_helpers;
@@ -6,13 +6,14 @@ pub mod factory;
 pub mod manager;
 pub mod traits;
 pub mod providers;
+pub mod extensions;
 
 // Re-export main components
 pub use manager::{TelemetryManager, TelemetryConfig};
 pub use factory::{TelemetryFactory, TelemetryType};
 pub use traits::{MetricsProvider, TracingProvider, LoggingProvider};
 
-// 既存のAPIも維持（後方互換性）
+// Maintain existing API (backward compatibility)
 pub use init::{init_telemetry, shutdown_telemetry};
 pub use metrics::record_request_metrics;
 pub use tracing_helpers::{record_error_in_span, record_http_request, record_user_info, record_custom_metric};
@@ -20,7 +21,7 @@ pub use tracing_helpers::{record_error_in_span, record_http_request, record_user
 // Re-export procedural macros
 pub use nrkk_telemetry_macros::{instrument_handler, http_error_span, metrics_instrument, auto_error_handler};
 
-/// HTTP ハンドラー用の自動スパン生成マクロ
+/// Automatic span generation macro for HTTP handlers
 #[macro_export]
 macro_rules! http_span {
     (
@@ -47,7 +48,7 @@ macro_rules! http_span {
     };
 }
 
-/// エラー記録用のヘルパーマクロ
+/// Helper macro for recording errors
 #[macro_export]
 macro_rules! record_http_error {
     ($span:expr, $status_code:expr, $error_type:expr, $error_message:expr) => {
@@ -61,7 +62,7 @@ macro_rules! record_http_error {
     };
 }
 
-/// 成功記録用のヘルパーマクロ
+/// Helper macro for recording success
 #[macro_export]
 macro_rules! record_http_success {
     ($span:expr, $duration_ms:expr) => {
@@ -71,7 +72,7 @@ macro_rules! record_http_success {
     };
 }
 
-/// リクエスト情報を記録するヘルパーマクロ
+/// Helper macro for recording request information
 #[macro_export]
 macro_rules! record_request_info {
     ($span:expr, $request:expr) => {
@@ -81,7 +82,7 @@ macro_rules! record_request_info {
     };
 }
 
-/// 関数の開始と終了をログ出力するマクロ
+/// Macro for logging function start and end
 #[macro_export]
 macro_rules! log_trace {
     (

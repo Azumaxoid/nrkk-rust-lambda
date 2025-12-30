@@ -59,7 +59,7 @@ pub async fn function_handler(event: LambdaEvent<ApiGatewayRequest>) -> Result<A
         Some(body) => {
             match serde_json::from_str::<Request>(&body) {
                 Ok(req) => {
-                    // スパンにユーザー情報を追加
+                    // Add user information to span
                     current_span.record("user.id", &req.user_id);
                     current_span.record("tenant.id", &req.tenant_id);
                     current_span.record("action", &req.action);
@@ -110,13 +110,13 @@ pub async fn function_handler(event: LambdaEvent<ApiGatewayRequest>) -> Result<A
     info!("Processing request for route: {}, user_id: {}, tenant_id: {}", 
           route, request.user_id, request.tenant_id);
 
-    // ビジネスロジックの処理（ルート別）
+    // Business logic processing (by route)
     info!("Starting business logic processing for route: {}, user: {}", route, request.user_id);
     
     // 実行時間測定開始
     let start_time = std::time::Instant::now();
 
-    // ルート別の処理を選択
+    // Select processing by route
     let result = match route.as_str() {
         "/" => process_root_logic(&request).await,
         "/users" => process_users_logic(&request).await,
@@ -184,7 +184,7 @@ async fn process_business_logic(request: &Request) -> Result<Response, Box<dyn s
     info!("🐌 Simulating slow API response: {}ms delay", delay_ms);
     tokio::time::sleep(std::time::Duration::from_millis(delay_ms)).await;
     
-    // 認証サービス
+    // Authentication service
     info!("1️⃣ Testing authentication...");
     AuthService::authenticate(&request.user_id, &request.tenant_id)?;
         
@@ -192,11 +192,11 @@ async fn process_business_logic(request: &Request) -> Result<Response, Box<dyn s
     tokio::time::sleep(std::time::Duration::from_millis(300)).await;
     AuthService::authenticate(&format!("{}-permission", request.user_id), &request.tenant_id)?;
     
-    // セッション検証
+    // Session validation
     tokio::time::sleep(std::time::Duration::from_millis(500)).await;
     AuthService::authenticate(&format!("{}-session", request.user_id), &request.tenant_id)?;
     
-    // テナント検証
+    // Tenant validation
     TenantService::validate_tenant(&request.tenant_id)?;
     
     // テナント設定読み込み
@@ -207,7 +207,7 @@ async fn process_business_logic(request: &Request) -> Result<Response, Box<dyn s
     tokio::time::sleep(std::time::Duration::from_millis(400)).await;
     TenantService::validate_tenant(&format!("{}-limits", request.tenant_id))?;
     
-    // ユーザー検証
+    // User validation
     UserService::validate_user(&request.user_id, &request.tenant_id)?;
     
     // ユーザープロファイル
@@ -218,13 +218,13 @@ async fn process_business_logic(request: &Request) -> Result<Response, Box<dyn s
     tokio::time::sleep(std::time::Duration::from_millis(300)).await;
     UserService::validate_user(&format!("{}-settings", request.user_id), &request.tenant_id)?;
     
-    // リクエスト検証
+    // Request validation
     ValidationService::validate_request(&request)?;
     
-    // データ処理
+    // Data processing
     let result = DataService::process_data(&request)?;
     
-    // キャッシュサービス呼び出し
+    // Cache service call
     tokio::time::sleep(std::time::Duration::from_millis(400)).await;
     let cache_key = services::cache_service::CacheService::generate_key(&request.tenant_id, &request.user_id, "profile");
     let _cached_data = services::cache_service::CacheService::get(&cache_key);
@@ -233,7 +233,7 @@ async fn process_business_logic(request: &Request) -> Result<Response, Box<dyn s
     tokio::time::sleep(std::time::Duration::from_millis(300)).await;
     services::audit_service::AuditService::log_request(&request);
     
-    // 通知サービス
+    // Notification service
     tokio::time::sleep(std::time::Duration::from_millis(600)).await;
     services::notification_service::NotificationService::send_success_notification(&request.user_id, &request.tenant_id, &request.action);
     
@@ -255,14 +255,14 @@ async fn process_business_logic(request: &Request) -> Result<Response, Box<dyn s
     })
 }
 
-// HTTPサーバー用の直接的なビジネスロジック処理関数
+// Direct business logic processing function for HTTP server
 pub async fn process_business_logic_direct(request: &Request) -> Result<Response, Box<dyn std::error::Error + Send + Sync>> {
     process_business_logic(request).await
 }
 
-// ルート別のビジネスロジック処理関数
+// Route-specific business logic processing functions
 
-/// ルート処理 - 汎用処理
+/// Route processing - General processing
 #[instrument(
     level = "debug",
     skip_all,
@@ -287,7 +287,7 @@ pub async fn process_root_logic(request: &Request) -> Result<Response, Box<dyn s
     result
 }
 
-/// ユーザー管理処理 - ユーザー関連の軽量処理
+/// User management processing - Lightweight user-related processing
 #[instrument(
     level = "debug",
     skip_all,
@@ -314,7 +314,7 @@ pub async fn process_users_logic(request: &Request) -> Result<Response, Box<dyn 
     info!("👤 Users processing delay: {}ms", delay_ms);
     tokio::time::sleep(std::time::Duration::from_millis(delay_ms)).await;
     
-    // 基本的な認証とユーザー検証のみ
+    // Basic authentication and user validation only
     services::auth_service::AuthService::authenticate(&request.user_id, &request.tenant_id)?;
     services::user_service::UserService::validate_user(&request.user_id, &request.tenant_id)?;
     

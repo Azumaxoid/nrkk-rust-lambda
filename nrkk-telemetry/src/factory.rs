@@ -5,7 +5,7 @@ use crate::providers::{
 };
 use crate::manager::TelemetryConfig;
 
-/// テレメトリープロバイダーの種類
+/// Telemetry provider types
 #[derive(Debug, Clone)]
 pub enum TelemetryType {
     OpenTelemetry,
@@ -15,11 +15,11 @@ pub enum TelemetryType {
     // Console,
 }
 
-/// テレメトリーファクトリー
+/// Telemetry factory
 pub struct TelemetryFactory;
 
 impl TelemetryFactory {
-    /// メトリクスプロバイダーを作成
+    /// Create metrics provider
     pub fn create_metrics_provider(
         telemetry_type: TelemetryType,
         service_name: String,
@@ -32,7 +32,7 @@ impl TelemetryFactory {
         }
     }
 
-    /// トレーシングプロバイダーを作成
+    /// Create tracing provider
     pub fn create_tracing_provider(
         telemetry_type: TelemetryType,
         config: TelemetryConfig,
@@ -44,7 +44,7 @@ impl TelemetryFactory {
         }
     }
 
-    /// ログプロバイダーを作成
+    /// Create logging provider
     pub fn create_logging_provider(
         telemetry_type: TelemetryType,
         config: TelemetryConfig,

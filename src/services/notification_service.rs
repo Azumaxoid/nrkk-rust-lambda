@@ -4,7 +4,7 @@ use tracing::instrument;
 pub struct NotificationService;
 
 impl NotificationService {
-    /// 通知を送信
+    /// Send notification
     #[instrument(
         name = "notification_service.send_notification",
         fields(
@@ -21,7 +21,7 @@ impl NotificationService {
         tracing::Span::current().record("notification.sent", true);
     }
     
-    /// エラー通知を送信
+    /// Send error notification
     #[instrument(
         name = "notification_service.send_error_notification",
         fields(
@@ -37,7 +37,7 @@ impl NotificationService {
         tracing::Span::current().record("notification.sent", true);
     }
     
-    /// 成功通知を送信
+    /// Send success notification
     #[instrument(
         name = "notification_service.send_success_notification",
         fields(

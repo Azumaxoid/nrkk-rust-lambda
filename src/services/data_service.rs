@@ -6,7 +6,7 @@ use tracing::instrument;
 pub struct DataService;
 
 impl DataService {
-    /// データ処理のメインロジック
+    /// Main logic for data processing
     #[instrument(
         name = "data_service.process_data",
         fields(

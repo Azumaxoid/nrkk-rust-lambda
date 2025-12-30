@@ -3,7 +3,7 @@ use opentelemetry::KeyValue;
 use crate::traits::{MetricsProvider, TracingProvider, LoggingProvider};
 use crate::factory::{TelemetryFactory, TelemetryType};
 
-/// テレメトリー設定
+/// Telemetry configuration
 #[derive(Debug, Clone)]
 pub struct TelemetryConfig {
     pub service_name: String,
@@ -43,8 +43,8 @@ impl TelemetryConfig {
     }
 }
 
-/// テレメトリーマネージャー
-/// 各プロバイダーの初期化とライフサイクルを管理
+/// Telemetry manager
+/// Manages initialization and lifecycle of each provider
 pub struct TelemetryManager {
     metrics_provider: Arc<dyn MetricsProvider>,
     tracing_provider: Arc<dyn TracingProvider>,
@@ -79,36 +79,36 @@ impl TelemetryManager {
         }
     }
 
-    /// 全プロバイダーを初期化
+    /// Initialize all providers
     pub fn init(&self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        log::info!("Initializing telemetry for service: {}", self.config.service_name);
+        println!("Initializing telemetry for service: {}", self.config.service_name);
         
-        // 順序重要: tracing -> metrics -> logging
+        // Initialize tracing first (set up subscriber and logger)
         self.tracing_provider.init()?;
-        log::info!("✅ Tracing provider initialized");
+        println!("✅ Tracing provider initialized");
+        
+        // logging providerはスキップ（tracingがログを処理）
+        println!("⏭️ Logging provider skipped (handled by tracing)");
         
         self.metrics_provider.init()?;
-        log::info!("✅ Metrics provider initialized");
+        println!("✅ Metrics provider initialized");
         
-        self.logging_provider.init()?;
-        log::info!("✅ Logging provider initialized");
-        
-        log::info!("🚀 Telemetry initialization completed");
-        log::info!("📊 Metrics endpoint: {}", self.config.otel_endpoint);
-        log::info!("🔍 Tracing endpoint: {}", self.config.otel_endpoint);
-        log::info!("🌍 Environment: {}", self.config.environment);
+        println!("🚀 Telemetry initialization completed");
+        println!("📊 Metrics endpoint: {}", self.config.otel_endpoint);
+        println!("🔍 Tracing endpoint: {}", self.config.otel_endpoint);
+        println!("🌍 Environment: {}", self.config.environment);
         
         Ok(())
     }
 
-    /// 全プロバイダーをシャットダウン
+    /// Shutdown all providers
     pub async fn shutdown(&self) {
         log::info!("Shutting down telemetry...");
         
-        // 逆順でシャットダウン
-        self.logging_provider.shutdown().await;
+        // Shutdown in reverse order: metrics -> tracing -> logging
         self.metrics_provider.shutdown().await;
         self.tracing_provider.shutdown().await;
+        self.logging_provider.shutdown().await;
         log::info!("🛑 Telemetry shutdown completed");
     }
 
@@ -159,7 +159,7 @@ impl TelemetryManager {
         self.logging_provider.log_debug(message);
     }
 
-    // === 設定情報の取得 ===
+    // === Configuration information getters ===
     pub fn service_name(&self) -> &str {
         &self.config.service_name
     }

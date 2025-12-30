@@ -5,8 +5,8 @@ use tracing::instrument;
 pub struct TenantService;
 
 impl TenantService {
-    /// テナントの存在確認と検証
-    /// tenant_id が "invalid_tenant" の場合はエラーを発生させる
+    /// Validate tenant existence and verification
+    /// Generates an error if tenant_id is "invalid_tenant"
     #[instrument(
         name = "tenant_service.validate_tenant",
         fields(

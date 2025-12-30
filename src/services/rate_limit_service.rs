@@ -19,7 +19,7 @@ impl RateLimitService {
     pub fn check_rate_limit(user_id: &str, tenant_id: &str) -> Result<(), AppError> {
         info!("Checking rate limit for user: {} in tenant: {}", user_id, tenant_id);
         
-        // 意図的なエラー: 特定のユーザーでレート制限超過
+        // Intentional error: rate limit exceeded for specific user
         if user_id == "rate_limited_user" {
             tracing::Span::current().record("rate_limit.result", "exceeded");
             tracing::Span::current().record("rate_limit.remaining", 0);

@@ -2,7 +2,7 @@ use log::info;
 use tracing::instrument;
 use std::time::Duration;
 
-/// 遅延処理のユーティリティ
+/// Delay processing utility
 pub struct DelayUtil;
 
 impl DelayUtil {
@@ -38,7 +38,7 @@ impl DelayUtil {
         info!("✅ Completed {} processing simulation: {}ms total", operation_name, total_delay_ms);
     }
 
-    /// 個別の処理ステップを実行（50ms以下）
+    /// Execute individual processing step (50ms or less)
     #[instrument(
         name = "delay_util.processing_step",
         fields(
@@ -52,13 +52,13 @@ impl DelayUtil {
     async fn processing_step(step: u64, total_steps: u64, step_duration_ms: u64, operation_name: &str) {
         info!("⚙️  {} processing step {}/{}: {}ms", operation_name, step, total_steps, step_duration_ms);
         
-        // 実際の遅延処理
+        // Actual delay processing
         tokio::time::sleep(Duration::from_millis(step_duration_ms)).await;
         
         info!("✓ {} step {}/{} completed", operation_name, step, total_steps);
     }
 
-    /// データベース処理をシミュレート
+    /// Simulate database operation
     #[instrument(
         name = "delay_util.simulate_database_operation",
         fields(
@@ -86,7 +86,7 @@ impl DelayUtil {
         Self::simulate_processing(delay_ms, &format!("api_{}", api_name)).await;
     }
 
-    /// 計算処理をシミュレート
+    /// Simulate computation processing
     #[instrument(
         name = "delay_util.simulate_computation",
         fields(
@@ -100,7 +100,7 @@ impl DelayUtil {
         Self::simulate_processing(delay_ms, &format!("compute_{}", computation_type)).await;
     }
 
-    /// ファイルI/O処理をシミュレート
+    /// Simulate file I/O processing
     #[instrument(
         name = "delay_util.simulate_file_io",
         fields(

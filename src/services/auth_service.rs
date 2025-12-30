@@ -5,8 +5,8 @@ use tracing::instrument;
 pub struct AuthService;
 
 impl AuthService {
-    /// ユーザー認証を行う
-    /// user_id が "error_auth" の場合は認証エラーを発生させる
+    /// Perform user authentication
+    /// Generates authentication error if user_id is "error_auth"
     #[instrument(
         name = "auth_service.authenticate",
         fields(
@@ -22,14 +22,14 @@ impl AuthService {
         debug!("🔧 Current span ID: {:?}", current_span.id());
         debug!("🔧 Current span metadata: {:?}", current_span.metadata());
         
-        // 意図的なエラー: 特定のユーザーIDで認証失敗
+        // Intentional error: authentication failure for specific user ID
         if user_id == "error_auth" {
             warn!("❌ Authentication failed for user: {}", user_id);
             current_span.record("auth.result", "failed");
             return Err(AppError::AuthenticationError(user_id.to_string()));
         }
         
-        // 空のユーザーIDはエラー
+        // Empty user ID is an error
         if user_id.is_empty() {
             warn!("❌ Authentication failed: empty user_id");
             current_span.record("auth.result", "failed");

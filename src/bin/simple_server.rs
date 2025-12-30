@@ -112,14 +112,14 @@ async fn handle_request(req: Request<Body>) -> Result<Response<Body>, Infallible
                 }
             };
 
-            // ユーザー情報をスパンに記録
+            // Record user information in span
             span.record("user.id", &request.user_id);
             span.record("tenant.id", &request.tenant_id);
             span.record("action", &request.action);
 
             info!("Processing request for user: {}", request.user_id);
 
-            // ビジネスロジックを実行
+            // Execute business logic
             match nrkk_rust_lambda::process_business_logic_direct(&request).await {
                 Ok(response) => {
                     info!("✅ Request completed successfully");

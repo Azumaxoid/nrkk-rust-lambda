@@ -3,7 +3,7 @@ use std::sync::OnceLock;
 
 static TELEMETRY_MANAGER: OnceLock<TelemetryManager> = OnceLock::new();
 
-/// OpenTelemetryの初期化を行う（新しいTelemetryManager使用）
+/// Initialize OpenTelemetry (using new TelemetryManager)
 pub fn init_telemetry() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let service_name = std::env::var("OTEL_SERVICE_NAME")
         .unwrap_or_else(|_| "nrkk-rust-lambda".to_string());
@@ -20,14 +20,14 @@ pub fn init_telemetry() -> Result<(), Box<dyn std::error::Error + Send + Sync>> 
     Ok(())
 }
 
-/// OpenTelemetryのシャットダウンを行う
+/// Shutdown OpenTelemetry
 pub async fn shutdown_telemetry() {
     if let Some(manager) = TELEMETRY_MANAGER.get() {
         manager.shutdown().await;
     }
 }
 
-/// グローバルTelemetryManagerインスタンスを取得
+/// Get global TelemetryManager instance
 pub fn get_telemetry_manager() -> Option<&'static TelemetryManager> {
     TELEMETRY_MANAGER.get()
 }

@@ -78,13 +78,13 @@ service:
     traces:
       receivers: [otlp]
       processors: [resource, transform, batch]
-      exporters: [debug, otlp/jaeger, otlp/newrelic]
+      exporters: [otlp/jaeger, otlp/newrelic]
     
     metrics:
       receivers: [otlp]
       # 【重要】cumulativetodeltaプロセッサーを追加
       processors: [resource, cumulativetodelta, batch]
-      exporters: [debug, prometheus, otlp/newrelic]
+      exporters: [prometheus, otlp/newrelic]
     
     logs:
       receivers: [otlp]
