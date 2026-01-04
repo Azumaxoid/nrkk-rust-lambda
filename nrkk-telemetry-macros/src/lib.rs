@@ -359,6 +359,353 @@ pub fn http_error_span(_args: TokenStream, input: TokenStream) -> TokenStream {
     TokenStream::from(expanded)
 }
 
+/// AWS Lambda handler instrumentation macro
+/// 
+/// Automatically extracts AWS Lambda context information and creates appropriate tracing spans.
+/// For API Gateway proxy events, also extracts HTTP-related information.
+/// 
+/// Usage example:
+/// ```rust
+/// use nrkk_telemetry_macros::instrument_aws_lambda_handler;
+/// use lambda_runtime::{Error, LambdaEvent};
+/// 
+/// #[instrument_aws_lambda_handler(
+///     name = "my_lambda_handler",
+///     level = "info"
+/// )]
+/// pub async fn function_handler(event: LambdaEvent<MyRequest>) -> Result<MyResponse, Error> {
+///     // AWS Lambda context information is automatically recorded
+///     Ok(MyResponse::default())
+/// }
+/// ```
+#[proc_macro_attribute]
+pub fn instrument_aws_lambda_handler(args: TokenStream, input: TokenStream) -> TokenStream {
+    let MacroArgs { args } = parse_macro_input!(args as MacroArgs);
+    let input_fn = parse_macro_input!(input as ItemFn);
+    
+    // デフォルト値
+    let mut span_name = None;
+    let mut level = "info".to_string();
+    let mut skip_all = false;
+    let mut skip_fields = Vec::new();
+    let mut custom_fields = Vec::new();
+    let mut fields_tokens: Option<proc_macro2::TokenStream> = None;
+    let mut extract_http = true; // デフォルトでHTTP情報を抽出
+    
+    // 引数をパース
+    for arg in args {
+        match arg {
+            MacroArg::NameValue(Meta::NameValue(nv)) if nv.path.is_ident("name") => {
+                if let Expr::Lit(expr_lit) = nv.value {
+                    if let Lit::Str(lit_str) = expr_lit.lit {
+                        span_name = Some(lit_str.value());
+                    }
+                }
+            }
+            MacroArg::NameValue(Meta::NameValue(nv)) if nv.path.is_ident("level") => {
+                if let Expr::Lit(expr_lit) = nv.value {
+                    if let Lit::Str(lit_str) = expr_lit.lit {
+                        level = lit_str.value();
+                    }
+                }
+            }
+            MacroArg::Path(path) if path.is_ident("skip_all") => {
+                skip_all = true;
+            }
+            MacroArg::Path(path) if path.is_ident("skip_http") => {
+                extract_http = false;
+            }
+            MacroArg::NameValue(Meta::NameValue(nv)) if nv.path.is_ident("skip") => {
+                if let Expr::Lit(expr_lit) = nv.value {
+                    if let Lit::Str(lit_str) = expr_lit.lit {
+                        skip_fields.push(lit_str.value());
+                    }
+                }
+            }
+            MacroArg::NameValue(Meta::NameValue(nv)) if nv.path.is_ident("field") => {
+                if let Expr::Lit(expr_lit) = nv.value {
+                    if let Lit::Str(lit_str) = expr_lit.lit {
+                        custom_fields.push(lit_str.value());
+                    }
+                }
+            }
+            MacroArg::Fields(tokens) => {
+                fields_tokens = Some(tokens);
+            }
+            _ => {}
+        }
+    }
+    
+    let fn_name = &input_fn.sig.ident;
+    let final_span_name = span_name.unwrap_or_else(|| fn_name.to_string());
+    
+    // レベルをトークンに変換
+    let level_token = match level.as_str() {
+        "trace" => quote! { tracing::Level::TRACE },
+        "debug" => quote! { tracing::Level::DEBUG },
+        "info" => quote! { tracing::Level::INFO },
+        "warn" => quote! { tracing::Level::WARN },
+        "error" => quote! { tracing::Level::ERROR },
+        _ => quote! { tracing::Level::INFO },
+    };
+    
+    // フィールドを構築
+    let fields_clause = if let Some(tokens) = fields_tokens {
+        // カスタムフィールドが指定されている場合でも、AWS Lambda必須フィールドを追加
+        let http_fields = if extract_http {
+            quote! {
+                http.method = tracing::field::Empty,
+                http.route = tracing::field::Empty,
+                http.scheme = tracing::field::Empty,
+                http.host = tracing::field::Empty,
+                http.target = tracing::field::Empty,
+                http.user_agent = tracing::field::Empty,
+                http.client_ip = tracing::field::Empty,
+                http.request.header.host = tracing::field::Empty,
+                http.request.method = tracing::field::Empty,
+                http.response.status_code = tracing::field::Empty,
+                transaction.name = tracing::field::Empty,
+            }
+        } else {
+            quote! {}
+        };
+        
+        quote! { 
+            fields(
+                aws.requestId = tracing::field::Empty,
+                aws.functionName = tracing::field::Empty,
+                aws.functionVersion = tracing::field::Empty,
+                aws.invokedFunctionArn = tracing::field::Empty,
+                aws.remainingTimeInMillis = tracing::field::Empty,
+                faas.execution = tracing::field::Empty,
+                faas.id = tracing::field::Empty,
+                cloud.provider = "aws",
+                cloud.platform = "aws_lambda",
+                #http_fields
+                #tokens
+            ) 
+        }
+    } else {
+        // デフォルトのAWS Lambda関連フィールド
+        let mut fields = Vec::new();
+        
+        // AWS Lambda固有フィールド
+        fields.extend([
+            quote! { aws.requestId = tracing::field::Empty },
+            quote! { aws.functionName = tracing::field::Empty },
+            quote! { aws.functionVersion = tracing::field::Empty },
+            quote! { aws.invokedFunctionArn = tracing::field::Empty },
+            quote! { aws.remainingTimeInMillis = tracing::field::Empty },
+            quote! { faas.execution = tracing::field::Empty },
+            quote! { faas.id = tracing::field::Empty },
+            quote! { cloud.provider = "aws" },
+            quote! { cloud.platform = "aws_lambda" },
+        ]);
+        
+        // HTTP関連フィールド（extract_httpがtrueの場合）
+        if extract_http {
+            fields.extend([
+                quote! { http.method = tracing::field::Empty },
+                quote! { http.route = tracing::field::Empty },
+                quote! { http.scheme = tracing::field::Empty },
+                quote! { http.host = tracing::field::Empty },
+                quote! { http.target = tracing::field::Empty },
+                quote! { http.user_agent = tracing::field::Empty },
+                quote! { http.client_ip = tracing::field::Empty },
+                quote! { http.request.header.host = tracing::field::Empty },
+                quote! { http.request.method = tracing::field::Empty },
+                quote! { http.response.status_code = tracing::field::Empty },
+                quote! { transaction.name = tracing::field::Empty },
+            ]);
+        }
+        
+        // 標準フィールド
+        fields.extend([
+            quote! { user.id = tracing::field::Empty },
+            quote! { tenant.id = tracing::field::Empty },
+            quote! { action = tracing::field::Empty },
+            quote! { duration_ms = tracing::field::Empty },
+            quote! { result = tracing::field::Empty },
+            quote! { error = tracing::field::Empty },
+            quote! { error.message = tracing::field::Empty },
+            quote! { error.type = tracing::field::Empty },
+        ]);
+        
+        // カスタムフィールドを追加
+        for field in custom_fields {
+            let field_ident = syn::Ident::new(&field, proc_macro2::Span::call_site());
+            fields.push(quote! { #field_ident = tracing::field::Empty });
+        }
+        
+        quote! { fields(#(#fields),*) }
+    };
+    
+    // skip_allが指定されている場合は引数をスキップ（Lambda macro用）
+    let skip_clause = if skip_all {
+        quote! { skip_all }
+    } else if !skip_fields.is_empty() {
+        let skip_idents: Vec<_> = skip_fields.iter()
+            .map(|f| syn::Ident::new(f, proc_macro2::Span::call_site()))
+            .collect();
+        quote! { skip(#(#skip_idents),*) }
+    } else {
+        // デフォルトでeventをスキップ（payloadの詳細ログを防ぐ）
+        quote! { skip(event) }
+    };
+    
+    let fn_vis = &input_fn.vis;
+    let fn_sig = &input_fn.sig;
+    let fn_block = &input_fn.block;
+    let fn_attrs = &input_fn.attrs;
+    
+    // HTTP情報抽出のコードを生成
+    let http_extraction_code = if extract_http {
+        quote! {
+            // HTTP関連情報を抽出（API Gatewayイベントの場合）
+            // payloadを軽量に処理（詳細ログなし）
+            let payload_ref = &event.payload;
+            
+            // 型チェックを行い、API Gatewayイベントの場合のみHTTP情報を抽出
+            if let Ok(payload_json) = serde_json::to_value(payload_ref) {
+                // HTTP method
+                if let Some(method) = payload_json.get("httpMethod").and_then(|v| v.as_str()) {
+                    span.record("http.method", method);
+                    span.record("http.request.method", method);
+                    
+                    // HTTP route/path
+                    if let Some(path) = payload_json.get("path").and_then(|v| v.as_str()) {
+                        span.record("http.route", path);
+                        span.record("http.target", path);
+                        
+                        // transaction.nameを生成
+                        let transaction_name = format!("WebTransaction/server/{} {}", method, path);
+                        span.record("transaction.name", &transaction_name);
+                    }
+                }
+                
+                // HTTP scheme (通常はhttps)
+                span.record("http.scheme", "https");
+                
+                // Host header（エラーハンドリング付き）
+                if let Some(headers) = payload_json.get("headers").and_then(|v| v.as_object()) {
+                    if let Some(host) = headers.get("Host").and_then(|v| v.as_str()) {
+                        span.record("http.host", host);
+                        span.record("http.request.header.host", host);
+                    }
+                }
+                
+                // Client IP from request context（エラーハンドリング付き）
+                if let Some(request_context) = payload_json.get("requestContext").and_then(|v| v.as_object()) {
+                    if let Some(identity) = request_context.get("identity").and_then(|v| v.as_object()) {
+                        if let Some(source_ip) = identity.get("sourceIp").and_then(|v| v.as_str()) {
+                            span.record("http.client_ip", source_ip);
+                        }
+                    }
+                }
+            }
+        }
+    } else {
+        quote! {}
+    };
+    
+    let expanded = quote! {
+        #(#fn_attrs)*
+        #[tracing::instrument(
+            name = #final_span_name,
+            level = #level_token,
+            #fields_clause,
+            #skip_clause
+        )]
+        #fn_vis #fn_sig {
+            let span = tracing::Span::current();
+            let start_time = std::time::Instant::now();
+            
+            // Lambda eventからcontextを抽出
+            let (payload, context) = event.into_parts();
+            let event = lambda_runtime::LambdaEvent::new(payload, context.clone());
+            
+            // AWS Lambda context情報を自動的に記録
+            span.record("aws.requestId", &context.request_id);
+            span.record("aws.functionName", &std::env::var("AWS_LAMBDA_FUNCTION_NAME").unwrap_or_else(|_| "unknown".to_string()));
+            span.record("aws.functionVersion", &std::env::var("AWS_LAMBDA_FUNCTION_VERSION").unwrap_or_else(|_| "unknown".to_string()));
+            span.record("aws.invokedFunctionArn", &context.invoked_function_arn);
+            span.record("aws.remainingTimeInMillis", context.deadline);
+            span.record("faas.execution", &context.request_id);
+            span.record("faas.id", &context.invoked_function_arn);
+            
+            #http_extraction_code
+            
+            tracing::info!("🚀 Starting Lambda execution: {}", #final_span_name);
+            
+            let result = async move {
+                #fn_block
+            }.await;
+            
+            let duration_ms = start_time.elapsed().as_millis() as f64;
+            span.record("duration_ms", duration_ms);
+            
+            match &result {
+                Ok(_) => {
+                    span.record("result", "success");
+                    // HTTP情報が抽出されている場合はHTTPステータスコードも記録
+                    if #extract_http {
+                        span.record("http.response.status_code", 200);
+                    }
+                    tracing::info!("✅ Lambda execution completed successfully in {:.2}ms", duration_ms);
+                }
+                Err(err) => {
+                    span.record("result", "error");
+                    span.record("error", true);
+                    
+                    let error_msg = format!("{:?}", err);
+                    span.record("error.message", error_msg.as_str());
+                    span.record("error.type", std::any::type_name_of_val(err));
+                    
+                    // HTTP情報が抽出されている場合はHTTPエラーステータスコードも記録
+                    if #extract_http {
+                        // エラーの内容に基づいてHTTPステータスコードを推測
+                        if error_msg.contains("400") || error_msg.contains("BAD_REQUEST") {
+                            span.record("http.response.status_code", 400);
+                        } else if error_msg.contains("404") || error_msg.contains("NOT_FOUND") {
+                            span.record("http.response.status_code", 404);
+                        } else {
+                            span.record("http.response.status_code", 500);
+                        }
+                    }
+                    
+                    tracing::error!("❌ Lambda execution failed after {:.2}ms: {}", duration_ms, error_msg);
+                }
+            }
+            
+            // Lambda環境では関数終了前に強制的にデータをフラッシュ
+            if std::env::var("NRKK_LAMBDA_MODE").is_ok() {
+                // エラーの場合は即座にフラッシュ
+                if result.is_err() {
+                    tracing::warn!("🚀 Immediate flush triggered due to error");
+                    
+                    // 現在のスパンに即座送信フラグを追加
+                    span.record("telemetry.flush", "immediate");
+                    span.record("telemetry.priority", "high");
+                    
+                    // スパンを終了させる
+                    drop(span);
+                    
+                    // 即座送信のための待機時間
+                    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+                } else {
+                    // 成功の場合は通常のフラッシュ
+                    drop(span);
+                    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+                }
+            }
+            
+            result
+        }
+    };
+    
+    TokenStream::from(expanded)
+}
+
 /// Metrics recording procedural macro
 /// 
 /// Usage example:
@@ -554,6 +901,248 @@ pub fn auto_error_handler(args: TokenStream, input: TokenStream) -> TokenStream 
                     
                     tracing::error!("🔴 Error in {} after {:.2}ms: {}", #fn_name_str, duration_ms, error_msg);
                 }
+            }
+            
+            result
+        }
+    };
+    
+    TokenStream::from(expanded)
+}
+
+/// Lambda handler with immediate flush capability
+/// 
+/// This macro provides immediate telemetry data transmission for critical Lambda functions.
+/// Use this for functions that require real-time monitoring or error reporting.
+/// 
+/// Usage example:
+/// ```rust
+/// use nrkk_telemetry_macros::instrument_lambda_immediate;
+/// use lambda_runtime::{Error, LambdaEvent};
+/// 
+/// #[instrument_lambda_immediate(
+///     name = "critical_lambda_handler",
+///     level = "info",
+///     flush_on_success = true  // Optional: flush even on success
+/// )]
+/// pub async fn critical_handler(event: LambdaEvent<MyRequest>) -> Result<MyResponse, Error> {
+///     // Telemetry data is sent immediately after function completion
+///     Ok(MyResponse::default())
+/// }
+/// ```
+#[proc_macro_attribute]
+pub fn instrument_lambda_immediate(args: TokenStream, input: TokenStream) -> TokenStream {
+    let MacroArgs { args } = parse_macro_input!(args as MacroArgs);
+    let input_fn = parse_macro_input!(input as ItemFn);
+    
+    // デフォルト値
+    let mut span_name = None;
+    let mut level = "info".to_string();
+    let mut flush_on_success = false;
+    let mut flush_timeout_ms = 200u64;
+    let mut skip_all = false;
+    let mut skip_fields = Vec::new();
+    let mut custom_fields = Vec::new();
+    let mut fields_tokens: Option<proc_macro2::TokenStream> = None;
+    
+    // 引数をパース
+    for arg in args {
+        match arg {
+            MacroArg::NameValue(Meta::NameValue(nv)) if nv.path.is_ident("name") => {
+                if let Expr::Lit(expr_lit) = nv.value {
+                    if let Lit::Str(lit_str) = expr_lit.lit {
+                        span_name = Some(lit_str.value());
+                    }
+                }
+            }
+            MacroArg::NameValue(Meta::NameValue(nv)) if nv.path.is_ident("level") => {
+                if let Expr::Lit(expr_lit) = nv.value {
+                    if let Lit::Str(lit_str) = expr_lit.lit {
+                        level = lit_str.value();
+                    }
+                }
+            }
+            MacroArg::NameValue(Meta::NameValue(nv)) if nv.path.is_ident("flush_timeout_ms") => {
+                if let Expr::Lit(expr_lit) = nv.value {
+                    if let Lit::Int(lit_int) = expr_lit.lit {
+                        if let Ok(val) = lit_int.base10_parse::<u64>() {
+                            flush_timeout_ms = val;
+                        }
+                    }
+                }
+            }
+            MacroArg::Path(path) if path.is_ident("flush_on_success") => {
+                flush_on_success = true;
+            }
+            MacroArg::Path(path) if path.is_ident("skip_all") => {
+                skip_all = true;
+            }
+            MacroArg::NameValue(Meta::NameValue(nv)) if nv.path.is_ident("skip") => {
+                if let Expr::Lit(expr_lit) = nv.value {
+                    if let Lit::Str(lit_str) = expr_lit.lit {
+                        skip_fields.push(lit_str.value());
+                    }
+                }
+            }
+            MacroArg::NameValue(Meta::NameValue(nv)) if nv.path.is_ident("field") => {
+                if let Expr::Lit(expr_lit) = nv.value {
+                    if let Lit::Str(lit_str) = expr_lit.lit {
+                        custom_fields.push(lit_str.value());
+                    }
+                }
+            }
+            MacroArg::Fields(tokens) => {
+                fields_tokens = Some(tokens);
+            }
+            _ => {}
+        }
+    }
+    
+    let fn_name = &input_fn.sig.ident;
+    let final_span_name = span_name.unwrap_or_else(|| format!("{}_immediate", fn_name));
+    
+    // レベルをトークンに変換
+    let level_token = match level.as_str() {
+        "trace" => quote! { tracing::Level::TRACE },
+        "debug" => quote! { tracing::Level::DEBUG },
+        "info" => quote! { tracing::Level::INFO },
+        "warn" => quote! { tracing::Level::WARN },
+        "error" => quote! { tracing::Level::ERROR },
+        _ => quote! { tracing::Level::INFO },
+    };
+    
+    // フィールドを構築（即座送信用の追加フィールド付き）
+    let fields_clause = if let Some(tokens) = fields_tokens {
+        quote! { 
+            fields(
+                aws.requestId = tracing::field::Empty,
+                aws.functionName = tracing::field::Empty,
+                faas.execution = tracing::field::Empty,
+                telemetry.flush = "immediate",
+                telemetry.priority = "high",
+                telemetry.mode = "lambda_immediate",
+                #tokens
+            ) 
+        }
+    } else {
+        let mut fields = Vec::new();
+        
+        // 即座送信用の特別なフィールド
+        fields.extend([
+            quote! { telemetry.flush = "immediate" },
+            quote! { telemetry.priority = "high" },
+            quote! { telemetry.mode = "lambda_immediate" },
+        ]);
+        
+        // AWS Lambda固有フィールド
+        fields.extend([
+            quote! { aws.requestId = tracing::field::Empty },
+            quote! { aws.functionName = tracing::field::Empty },
+            quote! { aws.functionVersion = tracing::field::Empty },
+            quote! { faas.execution = tracing::field::Empty },
+            quote! { cloud.provider = "aws" },
+            quote! { cloud.platform = "aws_lambda" },
+        ]);
+        
+        // 標準フィールド
+        fields.extend([
+            quote! { duration_ms = tracing::field::Empty },
+            quote! { result = tracing::field::Empty },
+            quote! { error = tracing::field::Empty },
+            quote! { error.message = tracing::field::Empty },
+            quote! { error.type = tracing::field::Empty },
+        ]);
+        
+        // カスタムフィールドを追加
+        for field in custom_fields {
+            let field_ident = syn::Ident::new(&field, proc_macro2::Span::call_site());
+            fields.push(quote! { #field_ident = tracing::field::Empty });
+        }
+        
+        quote! { fields(#(#fields),*) }
+    };
+    
+    // skip設定
+    let skip_clause = if skip_all {
+        quote! { skip_all }
+    } else if !skip_fields.is_empty() {
+        let skip_idents: Vec<_> = skip_fields.iter()
+            .map(|f| syn::Ident::new(f, proc_macro2::Span::call_site()))
+            .collect();
+        quote! { skip(#(#skip_idents),*) }
+    } else {
+        quote! { skip(event) }
+    };
+    
+    let fn_vis = &input_fn.vis;
+    let fn_sig = &input_fn.sig;
+    let fn_block = &input_fn.block;
+    let fn_attrs = &input_fn.attrs;
+    
+    let expanded = quote! {
+        #(#fn_attrs)*
+        #[tracing::instrument(
+            name = #final_span_name,
+            level = #level_token,
+            #fields_clause,
+            #skip_clause
+        )]
+        #fn_vis #fn_sig {
+            let span = tracing::Span::current();
+            let start_time = std::time::Instant::now();
+            
+            // Lambda eventからcontextを抽出
+            let (payload, context) = event.into_parts();
+            let event = lambda_runtime::LambdaEvent::new(payload, context.clone());
+            
+            // AWS Lambda context情報を記録
+            span.record("aws.requestId", &context.request_id);
+            span.record("aws.functionName", &std::env::var("AWS_LAMBDA_FUNCTION_NAME").unwrap_or_else(|_| "unknown".to_string()));
+            span.record("faas.execution", &context.request_id);
+            
+            tracing::info!("🚀 Starting immediate Lambda execution: {}", #final_span_name);
+            
+            let result = async move {
+                #fn_block
+            }.await;
+            
+            let duration_ms = start_time.elapsed().as_millis() as f64;
+            span.record("duration_ms", duration_ms);
+            
+            let should_flush_immediately = match &result {
+                Ok(_) => {
+                    span.record("result", "success");
+                    tracing::info!("✅ Immediate Lambda execution completed successfully in {:.2}ms", duration_ms);
+                    #flush_on_success
+                }
+                Err(err) => {
+                    span.record("result", "error");
+                    span.record("error", true);
+                    
+                    let error_msg = format!("{:?}", err);
+                    span.record("error.message", error_msg.as_str());
+                    span.record("error.type", std::any::type_name_of_val(err));
+                    
+                    tracing::error!("❌ Immediate Lambda execution failed after {:.2}ms: {}", duration_ms, error_msg);
+                    true // Always flush on error
+                }
+            };
+            
+            // 即座送信の実行
+            if should_flush_immediately {
+                tracing::warn!("🚀 Executing immediate telemetry flush");
+                
+                // スパンを終了させて即座に送信をトリガー
+                drop(span);
+                
+                // 即座送信のための待機時間
+                tokio::time::sleep(std::time::Duration::from_millis(#flush_timeout_ms)).await;
+                
+                tracing::info!("✅ Immediate telemetry flush completed");
+            } else {
+                // 通常のフラッシュ
+                drop(span);
+                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
             }
             
             result

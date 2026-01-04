@@ -1,0 +1,67 @@
+# Lambda Extension用OpenTelemetry Collector設定 (404エラー対応版)
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: '0.0.0.0:4318'
+        # パスを明示的に指定
+        cors:
+          allowed_origins:
+            - "*"
+          allowed_headers:
+            - "*"
+
+processors:
+  batch:
+    timeout: 1s
+    send_batch_size: 100
+    send_batch_max_size: 500
+  
+  resource:
+    attributes:
+      - key: collector.name
+        value: "lambda-extension"
+        action: insert
+
+exporters:
+  # New Relic OTLP Exporter (HTTPエンドポイント使用)
+  otlphttp/newrelic:
+    endpoint: https://otlp.nr-data.net:4318/v1/metrics
+    headers:
+      api-key: ${NEW_RELIC_LICENSE_KEY}
+    compression: gzip
+    timeout: 30s
+    retry_on_failure:
+      enabled: true
+      initial_interval: 1s
+      max_interval: 30s
+      max_elapsed_time: 300s
+  
+  # デバッグ用ログ出力（詳細）
+  debug:
+    verbosity: detailed
+    sampling_initial: 5
+    sampling_thereafter: 200
+
+service:
+  telemetry:
+    logs:
+      level: debug  # デバッグレベルに変更
+    metrics:
+      level: detailed
+  
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [resource, batch]
+      exporters: [otlphttp/newrelic]
+    
+    metrics:
+      receivers: [otlp]
+      processors: [resource, batch]
+      exporters: [debug, otlphttp/newrelic]
+    
+    logs:
+      receivers: [otlp]
+      processors: [resource, batch]
+      exporters: [otlphttp/newrelic]

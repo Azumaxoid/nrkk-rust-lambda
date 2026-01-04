@@ -23,7 +23,7 @@ impl TelemetryConfig {
                 .unwrap_or_else(|_| "http://localhost:4317".to_string()),
             environment: std::env::var("ENVIRONMENT")
                 .unwrap_or_else(|_| "development".to_string()),
-            telemetry_type: TelemetryType::OpenTelemetry,
+            telemetry_type: TelemetryFactory::detect_environment(),  // 自動検出を使用
         }
     }
 
@@ -53,7 +53,30 @@ pub struct TelemetryManager {
 }
 
 impl TelemetryManager {
-    /// 新しいTelemetryManagerを作成
+    /// 自動検出を使用してTelemetryManagerを作成
+    pub fn new_auto(config: TelemetryConfig) -> Self {
+        let metrics_provider = TelemetryFactory::create_auto_metrics_provider(
+            config.service_name.clone(),
+            config.clone(),
+        );
+        
+        let tracing_provider = TelemetryFactory::create_auto_tracing_provider(
+            config.clone(),
+        );
+        
+        let logging_provider = TelemetryFactory::create_auto_logging_provider(
+            config.clone(),
+        );
+
+        Self {
+            metrics_provider,
+            tracing_provider,
+            logging_provider,
+            config,
+        }
+    }
+
+    /// 新しいTelemetryManagerを作成（従来の方法）
     pub fn new(config: TelemetryConfig) -> Self {
         let metrics_provider = TelemetryFactory::create_metrics_provider(
             config.telemetry_type.clone(),
@@ -174,6 +197,19 @@ impl TelemetryManager {
 
     pub fn environment(&self) -> &str {
         &self.config.environment
+    }
+
+    /// 強制的に全てのテレメトリデータをフラッシュ（Lambda環境用）
+    pub async fn force_flush(&self) {
+        log::info!("🚀 Force flushing all telemetry data");
+        
+        // メトリクスとトレーシングを並行してフラッシュ
+        let metrics_flush = self.metrics_provider.force_flush();
+        let tracing_flush = self.tracing_provider.shutdown();
+        
+        tokio::join!(metrics_flush, tracing_flush);
+        
+        log::info!("✅ All telemetry data flush completed");
     }
 }
 

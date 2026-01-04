@@ -18,13 +18,42 @@ pub struct Response {
 }
 
 // API Gateway用の構造体
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Serialize, Clone)]
 pub struct ApiGatewayRequest {
     pub body: Option<String>,
     pub headers: Option<std::collections::HashMap<String, String>>,
     #[serde(rename = "httpMethod")]
     pub http_method: String,
     pub path: String,
+    #[serde(rename = "queryStringParameters")]
+    pub query_string_parameters: Option<std::collections::HashMap<String, String>>,
+    #[serde(rename = "pathParameters")]
+    pub path_parameters: Option<std::collections::HashMap<String, String>>,
+    #[serde(rename = "requestContext")]
+    pub request_context: Option<ApiGatewayRequestContext>,
+}
+
+#[derive(Debug, Deserialize, Serialize, Clone)]
+pub struct ApiGatewayRequestContext {
+    #[serde(rename = "requestId")]
+    pub request_id: String,
+    pub stage: String,
+    #[serde(rename = "httpMethod")]
+    pub http_method: String,
+    #[serde(rename = "resourcePath")]
+    pub resource_path: String,
+    pub protocol: String,
+    #[serde(rename = "domainName")]
+    pub domain_name: Option<String>,
+    pub identity: Option<ApiGatewayIdentity>,
+}
+
+#[derive(Debug, Deserialize, Serialize, Clone)]
+pub struct ApiGatewayIdentity {
+    #[serde(rename = "sourceIp")]
+    pub source_ip: Option<String>,
+    #[serde(rename = "userAgent")]
+    pub user_agent: Option<String>,
 }
 
 #[derive(Debug, Serialize)]

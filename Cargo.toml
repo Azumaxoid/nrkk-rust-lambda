@@ -24,18 +24,17 @@ thiserror = "1.0"
 log = "0.4"
 tracing = { version = "0.1", features = ["attributes", "log"] }
 tracing-subscriber = { version = "0.3", features = ["env-filter", "registry", "fmt", "ansi", "json"] }
-reqwest = { version = "0.11", features = ["json"] }
+reqwest = { version = "0.11", features = ["json", "rustls-tls"], default-features = false }
 
 # OpenTelemetry dependencies v0.20
 opentelemetry = { version = "0.20", features = ["trace", "metrics", "logs"] }
 opentelemetry_sdk = { version = "0.20", features = ["trace", "metrics", "logs", "rt-tokio"] }
-opentelemetry-otlp = { version = "0.13", features = ["trace", "metrics", "logs", "grpc-tonic"] }
+opentelemetry-otlp = { version = "0.13", features = ["trace", "metrics", "logs", "http-proto", "reqwest-client", "reqwest-rustls"], default-features = false }
 opentelemetry-semantic-conventions = "0.12"
 opentelemetry_api = "0.20"
 opentelemetry-appender-log = "0.2"
 tracing-opentelemetry = "0.21"
 opentelemetry-appender-tracing = "0.2"
-tonic = "0.9"
 
 uuid = { version = "1.0", features = ["v4"] }
 rand = "0.8"
@@ -53,7 +52,7 @@ futures = "0.3"
 
 # Telemetry crate (internal)
 nrkk-telemetry = { path = "./nrkk-telemetry" }
-nrkk-telemetry-macros = { path = "./nrkk-telemetry-macros" }
+nrkk-telemetry-macros = { path = "./nrkk-telemetry-macros", features = ["lambda"] }
 
 
 [dev-dependencies]

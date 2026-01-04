@@ -9,6 +9,12 @@ pub trait MetricsProvider: Send + Sync {
     fn record_request_metrics(&self, endpoint: &str, method: &str, status_code: u16, duration_ms: f64);
     fn record_custom_metric(&self, name: &str, value: f64, attributes: Vec<KeyValue>);
     
+    /// 強制的にメトリクスをフラッシュ（Lambda環境用）
+    fn force_flush(&self) -> Pin<Box<dyn Future<Output = ()> + Send + '_>> {
+        // デフォルト実装（何もしない）
+        Box::pin(async {})
+    }
+    
     // OpenTelemetry HTTP Semantic Conventions準拠の追加メソッド
     fn record_active_requests(&self, method: &str, increment: bool) {
         // デフォルト実装（何もしない）

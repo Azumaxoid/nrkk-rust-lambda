@@ -11,6 +11,14 @@ proc-macro = true
 proc-macro2 = "1.0"
 quote = "1.0"
 syn = { version = "2.0", features = ["full", "extra-traits"] }
+# Lambda runtime for type information (optional dependency)
+lambda_runtime = { version = "0.13", optional = true }
+# JSON serialization for event parsing
+serde_json = "1.0"
+
+[features]
+default = []
+lambda = ["lambda_runtime"]
 
 [dev-dependencies]
 tracing = "0.1"
