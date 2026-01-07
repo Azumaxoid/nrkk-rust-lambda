@@ -17,7 +17,7 @@ export class NrkkRustLambdaStack extends cdk.Stack {
       timeout: cdk.Duration.seconds(30),
       memorySize: 512,
       layers: [
-        // OpenTelemetry Collector Lambda Extension Layer (最新版)
+        // OpenTelemetry Collector Lambda Extension Layer (コミュニティ版)
         lambda.LayerVersion.fromLayerVersionArn(
           this,
           'OtelCollectorLayer',
@@ -26,11 +26,15 @@ export class NrkkRustLambdaStack extends cdk.Stack {
       ],
       environment: {
         // 基本設定
-        RUST_LOG: 'warn,nrkk_rust_lambda=info',  // Lambda環境用：メッセージのみのシンプルログ
+        RUST_LOG: 'warn,nrkk_rust_lambda=info,nrkk_rust_telemetry=info,tracing::instrument=off',  // デバッグログを有効化
         NO_COLOR: '1',
-        
+        OTEL_LOG_LEVEL: 'error',
         // NRKK Lambda Mode（Lambda専用テレメトリーを有効化）
         NRKK_LAMBDA_MODE: 'true',
+        
+        // テレメトリバックエンド選択（development = OpenTelemetry 0.21）
+        NRKK_TELEMETRY_BACKEND: 'development',
+        
         // OpenTelemetry設定
         // OTEL_SERVICE_NAME: Lambda関数名を動的に使用するため削除
         OTEL_SERVICE_VERSION: '1.0.0',
@@ -39,19 +43,20 @@ export class NrkkRustLambdaStack extends cdk.Stack {
         // AWS情報（ARN構築用）
         AWS_ACCOUNT_ID: this.account,
         
-        // OpenTelemetry Collector Layer設定
+        // OpenTelemetry Collector Layer設定（コミュニティ版）
         OPENTELEMETRY_COLLECTOR_CONFIG_URI: '/var/task/otel-collector-lambda-config.yaml',
         OTEL_EXPORTER_OTLP_ENDPOINT: 'http://localhost:4318',
         OTEL_EXPORTER_OTLP_PROTOCOL: 'http/protobuf',
         
         // メトリクス設定（問題のあるランタイムメトリクスを無効化）
         OTEL_METRICS_EXPORTER: 'otlp',
-        OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE: 'delta', // New Relic推奨のデルタ時間性
+        OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE: 'delta', // Delta temporalityを明示的に設定
+        OTEL_EXPORTER_OTLP_METRICS_DEFAULT_HISTOGRAM_AGGREGATION: 'explicit_bucket_histogram', // ヒストグラム集約方式
         OTEL_RESOURCE_ATTRIBUTES_POD_NAME: '',  // 不要な属性を無効化
         OTEL_RESOURCE_ATTRIBUTES_NODE_NAME: '', // 不要な属性を無効化
         
-        // New Relic認証はCollector設定ファイルで管理（環境変数では設定しない）
-        // NEW_RELIC_LICENSE_KEY: 'b0f67e771dc5cc216948ab4d0ddd2c8dFFFFNRAL',
+        // New Relic License Key（AWS ADOT Layer用）
+        NEW_RELIC_LICENSE_KEY: 'b0f67e771dc5cc216948ab4d0ddd2c8dFFFFNRAL',
         
         // パフォーマンス最適化
         OTEL_TRACES_SAMPLER: 'always_on', // 100%サンプリング（テスト用）

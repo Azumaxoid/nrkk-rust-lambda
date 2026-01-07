@@ -288,7 +288,7 @@ impl LambdaOtelMetricsProvider {
         
         // 既存のカスタムメトリクス (非標準) + Lambda属性
         let request_counter = meter
-            .u64_counter("http_requests_total")
+            .u64_counter("http.requests.total")
             .with_description("Total number of HTTP requests (legacy)")
             .init();
         

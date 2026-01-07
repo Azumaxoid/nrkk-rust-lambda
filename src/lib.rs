@@ -2,6 +2,7 @@ pub mod models;
 pub mod services;
 pub mod errors;
 pub mod utils;
+pub mod telemetry_delegator;
 
 use lambda_runtime::{Error, LambdaEvent};
 use models::{Request, Response, ApiGatewayRequest, ApiGatewayResponse};
@@ -12,20 +13,30 @@ use services::{
     data_service::DataService,
     validation_service::ValidationService,
 };
-use log::{info, error};
+use log::{info, debug, error};
 use tracing::instrument;
 use nrkk_telemetry_macros::instrument_aws_lambda_handler;
 use std::collections::HashMap;
-use opentelemetry::{global, KeyValue};
+use std::sync::{Arc, OnceLock};
+use telemetry_delegator::TelemetryDelegator;
+
+// Global storage for TelemetryManager (Lambda environment only)
+static GLOBAL_TELEMETRY_MANAGER: OnceLock<Arc<nrkk_rust_telemetry::TelemetryManager>> = OnceLock::new();
 
 /// Lambda用のテレメトリ初期化関数
 /// 
 /// 即座送信に最適化されたLambda環境用のテレメトリを初期化します。
+/// 環境変数NRKK_TELEMETRY_BACKENDで使用するバックエンドを選択できます：
+/// - "stable" または "nrkk-telemetry": OpenTelemetry 0.20 (安定版)
+/// - "development" または "nrkk-rust-telemetry": OpenTelemetry 0.21 (開発版)
 /// 
 /// # 使用例
 /// ```rust
 /// #[tokio::main]
 /// async fn main() -> Result<(), lambda_runtime::Error> {
+///     // 環境変数でバックエンドを指定
+///     std::env::set_var("NRKK_TELEMETRY_BACKEND", "development");
+///     
 ///     // テレメトリの初期化
 ///     nrkk_rust_lambda::init_lambda_telemetry().await?;
 ///     
@@ -34,34 +45,51 @@ use opentelemetry::{global, KeyValue};
 /// }
 /// ```
 pub async fn init_lambda_telemetry() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    // デバッグ用の直接出力
+    eprintln!("🔍 init_lambda_telemetry() called");
+    
     // NRKK_LAMBDA_MODEを設定してLambda環境を明示
     std::env::set_var("NRKK_LAMBDA_MODE", "true");
     
-    // テレメトリマネージャーを初期化
-    let config = nrkk_telemetry::manager::TelemetryConfig::new(
-        &std::env::var("AWS_LAMBDA_FUNCTION_NAME")
-            .unwrap_or_else(|_| "nrkk-rust-lambda".to_string())
-    )
-    .with_version(
-        &std::env::var("AWS_LAMBDA_FUNCTION_VERSION")
-            .unwrap_or_else(|_| "1.0.0".to_string())
-    )
-    .with_environment(
-        &std::env::var("ENVIRONMENT")
-            .unwrap_or_else(|_| "production".to_string())
-    )
-    .with_endpoint(
-        &std::env::var("OTEL_EXPORTER_OTLP_ENDPOINT")
-            .unwrap_or_else(|_| "http://localhost:4318".to_string())
-    );
+    let service_name = std::env::var("AWS_LAMBDA_FUNCTION_NAME")
+        .unwrap_or_else(|_| "nrkk-rust-lambda".to_string());
     
-    // Lambda用のテレメトリマネージャーを作成
-    let manager = nrkk_telemetry::manager::TelemetryManager::new(config);
+    // Lambda環境変数の確認（eprintln!を使用）
+    eprintln!("🔍 Checking Lambda environment variables:");
+    eprintln!("🔍 AWS_LAMBDA_FUNCTION_NAME: {:?}", std::env::var("AWS_LAMBDA_FUNCTION_NAME"));
     
-    // 初期化
-    manager.init()?;
+    // Lambda環境では直接nrkk-rust-telemetryを使用（エンドポイント修正済み）
+    eprintln!("🚀 Lambda environment detected, using nrkk-rust-telemetry with Lambda endpoint fixes");
     
-    info!("🚀 Lambda telemetry initialized with immediate flush capability");
+    // 環境変数を設定してから設定を読み込み
+    std::env::set_var("OTEL_SERVICE_NAME", &service_name);
+    std::env::set_var("OTEL_ENVIRONMENT", "production");
+    
+    // Lambda環境でのOTELエンドポイント設定をデバッグ
+    let otlp_endpoint = std::env::var("OTEL_EXPORTER_OTLP_ENDPOINT")
+        .unwrap_or_else(|_| "http://localhost:4318".to_string());
+    let otlp_protocol = std::env::var("OTEL_EXPORTER_OTLP_PROTOCOL")
+        .unwrap_or_else(|_| "http/protobuf".to_string());
+    
+    eprintln!("🔧 OTLP Endpoint: {}", otlp_endpoint);
+    eprintln!("🔧 OTLP Protocol: {}", otlp_protocol);
+    
+    // nrkk-rust-telemetryを使用（Lambda環境用エンドポイント修正済み）
+    let config = nrkk_rust_telemetry::TelemetryConfig::from_env()?;
+    
+    eprintln!("🔧 Telemetry Config - Service: {}, Endpoint: {}, Protocol: {:?}", 
+          config.service_name, config.otlp_endpoint, config.otlp_protocol);
+    
+    let manager = nrkk_rust_telemetry::TelemetryManager::new(config);
+    manager.init().await?;
+    
+    // Store the manager globally for force_flush access
+    let manager_arc = Arc::new(manager);
+    if let Err(_) = GLOBAL_TELEMETRY_MANAGER.set(manager_arc.clone()) {
+        tracing::warn!("⚠️ Global TelemetryManager already set, continuing with existing instance");
+    }
+    
+    eprintln!("🚀 Lambda telemetry initialized with nrkk-rust-telemetry (Lambda endpoint fixes applied)");
     Ok(())
 }
 
@@ -78,23 +106,36 @@ pub async fn init_lambda_telemetry() -> Result<(), Box<dyn std::error::Error + S
 /// }
 /// ```
 pub async fn flush_telemetry_immediately() {
-    info!("🚀 Executing immediate telemetry flush");
+    debug!("🚀 Executing immediate telemetry flush");
     
     // 現在のスパンに即座送信フラグを追加
     let span = tracing::Span::current();
     span.record("telemetry.flush", "immediate");
     span.record("telemetry.priority", "high");
     
-    // OpenTelemetryのメトリクス強制フラッシュ
-    // 現在のSDKバージョンでは限定的なAPIのため、待機時間で対応
-    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    // Lambda環境でグローバルTelemetryManagerが利用可能な場合、実際のforce_flushを実行
+    if let Some(manager) = GLOBAL_TELEMETRY_MANAGER.get() {
+        debug!("📊 Calling force_flush on TelemetryManager");
+        match manager.force_flush().await {
+            Ok(()) => {
+                debug!("✅ TelemetryManager force_flush completed successfully");
+            }
+            Err(e) => {
+                error!("❌ TelemetryManager force_flush failed: {}", e);
+            }
+        }
+    } else {
+        // フォールバック: 従来の待機方式（非Lambda環境または初期化前）
+        debug!("⚠️ Global TelemetryManager not available, using fallback flush method");
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    }
     
-    info!("✅ Immediate telemetry flush completed");
+    debug!("✅ Immediate telemetry flush completed");
 }
 
 /// HTTPリクエストメトリクスを記録するヘルパー関数
 /// 
-/// OpenTelemetryのグローバルメーターを使用してHTTPメトリクスを記録します。
+/// Delegatorを使用して選択されたバックエンドでHTTPメトリクスを記録します。
 /// 
 /// # 引数
 /// * `endpoint` - エンドポイントパス（例: "/users", "/orders"）
@@ -102,62 +143,19 @@ pub async fn flush_telemetry_immediately() {
 /// * `status_code` - HTTPステータスコード（例: 200, 500）
 /// * `duration_ms` - リクエスト処理時間（ミリ秒）
 pub fn record_request_metrics(endpoint: &str, method: &str, status_code: u16, duration_ms: f64) {
-    let service_name = std::env::var("AWS_LAMBDA_FUNCTION_NAME")
-        .unwrap_or_else(|_| "nrkk-rust-lambda".to_string());
-    let meter = global::meter(service_name);
-    
-    // 1. http.server.request.duration (OpenTelemetry標準メトリクス)
-    let duration_seconds = duration_ms / 1000.0;
-    
-    let duration_histogram = meter
-        .f64_histogram("http.server.request.duration")
-        .with_description("Duration of HTTP server requests")
-        .init();
-    
-    // Lambda環境用の属性
-    let mut attributes = vec![
-        KeyValue::new("http.request.method", method.to_string()),
-        KeyValue::new("http.route", endpoint.to_string()),
-        KeyValue::new("url.scheme", "https"),
-        KeyValue::new("network.protocol.name", "http"),
-        KeyValue::new("network.protocol.version", "1.1"),
-        KeyValue::new("faas.trigger", "http"),
-    ];
-
-    if status_code > 0 {
-        attributes.push(KeyValue::new("http.response.status_code", status_code as i64));
+    // Lambda環境でグローバルTelemetryManagerが利用可能な場合、直接使用
+    if let Some(manager) = GLOBAL_TELEMETRY_MANAGER.get() {
+        manager.record_request_metrics(endpoint, method, status_code, duration_ms);
+    } else {
+        // フォールバック: delegatorを使用
+        telemetry_delegator::record_request_metrics(endpoint, method, status_code, duration_ms);
     }
-
-    if status_code >= 400 {
-        attributes.push(KeyValue::new("error.type", status_code.to_string()));
-    }
-
-    // New Relic用のtransaction.name属性
-    let transaction_name = format!("WebTransaction/server/{} {}", method, endpoint);
-    attributes.push(KeyValue::new("transaction.name", transaction_name));
-
-    // Lambda固有の属性
-    if let Ok(request_id) = std::env::var("AWS_REQUEST_ID") {
-        attributes.push(KeyValue::new("faas.execution", request_id));
-    }
-
-    duration_histogram.record(duration_seconds, &attributes);
-    
-    // 2. 後方互換性のための既存メトリクス
-    let request_counter = meter
-        .u64_counter("http_requests_total")
-        .with_description("Total number of HTTP requests")
-        .init();
-    
-    request_counter.add(1, &attributes);
-    
-    tracing::info!("📊 Recorded HTTP metrics: {} {} {} {:.2}ms", method, endpoint, status_code, duration_ms);
 }
 
 
 #[instrument_aws_lambda_handler(
     name = "function_handler",
-    level = "info"
+    level = "debug"
 )]
 pub async fn function_handler(event: LambdaEvent<ApiGatewayRequest>) -> Result<ApiGatewayResponse, Error> {
     let (api_request, context) = event.into_parts();
@@ -170,7 +168,7 @@ pub async fn function_handler(event: LambdaEvent<ApiGatewayRequest>) -> Result<A
     current_span.record("http.route", &api_request.path);
     
     // Lambda環境情報をログに記録
-    info!("Lambda function ARN from context: {}", context.invoked_function_arn);
+    debug!("Lambda function ARN from context: {}", context.invoked_function_arn);
     
     // レスポンスヘッダーを設定
     let mut headers = HashMap::new();
@@ -244,9 +242,6 @@ pub async fn function_handler(event: LambdaEvent<ApiGatewayRequest>) -> Result<A
     let route = &api_request.path;
     info!("Processing request for route: {}, user_id: {}, tenant_id: {}", 
           route, request.user_id, request.tenant_id);
-
-    // Business logic processing (by route)
-    info!("Starting business logic processing for route: {}, user: {}", route, request.user_id);
     
     // 実行時間測定開始
     let start_time = std::time::Instant::now();

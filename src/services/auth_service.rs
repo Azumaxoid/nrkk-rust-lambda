@@ -9,6 +9,7 @@ impl AuthService {
     /// Generates authentication error if user_id is "error_auth"
     #[instrument(
         name = "auth_service.authenticate",
+        level = "debug",
         fields(
             user.id = %user_id,
             tenant.id = %tenant_id,

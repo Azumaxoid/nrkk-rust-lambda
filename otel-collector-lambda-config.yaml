@@ -1,4 +1,4 @@
-# Lambda Extension用OpenTelemetry Collector設定 (404エラー対応版)
+# Lambda Extension用OpenTelemetry Collector設定 (AWS ADOT Layer対応)
 receivers:
   otlp:
     protocols:
@@ -14,7 +14,7 @@ receivers:
 processors:
   batch:
     timeout: 1s
-    send_batch_size: 100
+    send_batch_size: 50
     send_batch_max_size: 500
   
   resource:
@@ -26,7 +26,7 @@ processors:
 exporters:
   # New Relic OTLP Exporter (HTTPエンドポイント使用)
   otlphttp/newrelic:
-    endpoint: https://otlp.nr-data.net:4318/v1/metrics
+    endpoint: https://otlp.nr-data.net:4318
     headers:
       api-key: ${NEW_RELIC_LICENSE_KEY}
     compression: gzip
@@ -40,8 +40,8 @@ exporters:
   # デバッグ用ログ出力（詳細）
   debug:
     verbosity: detailed
-    sampling_initial: 5
-    sampling_thereafter: 200
+    sampling_initial: 1  # 最初の1つから出力
+    sampling_thereafter: 1  # その後も全て出力
 
 service:
   telemetry:
@@ -59,7 +59,7 @@ service:
     metrics:
       receivers: [otlp]
       processors: [resource, batch]
-      exporters: [debug, otlphttp/newrelic]
+      exporters: [otlphttp/newrelic]
     
     logs:
       receivers: [otlp]

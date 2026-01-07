@@ -7,11 +7,18 @@ pub mod manager;
 pub mod traits;
 pub mod providers;
 pub mod extensions;
+pub mod compat; // 後方互換性レイヤーを追加
+
+#[cfg(test)]
+mod compat_tests;
 
 // Re-export main components
 pub use manager::{TelemetryManager, TelemetryConfig};
 pub use factory::{TelemetryFactory, TelemetryType};
 pub use traits::{MetricsProvider, TracingProvider, LoggingProvider};
+
+// Re-export backward compatibility layer
+pub use compat::CompatTelemetryManager;
 
 // Maintain existing API (backward compatibility)
 pub use init::{init_telemetry, shutdown_telemetry};
@@ -20,6 +27,11 @@ pub use tracing_helpers::{record_error_in_span, record_http_request, record_user
 
 // Re-export procedural macros
 pub use nrkk_telemetry_macros::{instrument_handler, http_error_span, metrics_instrument, auto_error_handler};
+
+// Re-export OpenTelemetry components for external use
+pub use opentelemetry::{global, KeyValue};
+pub use opentelemetry_api;
+pub use opentelemetry_sdk;
 
 /// Automatic span generation macro for HTTP handlers
 #[macro_export]

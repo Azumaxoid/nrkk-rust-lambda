@@ -37,5 +37,12 @@ chrono = { version = "0.4", features = ["serde"] }
 # Macro crate
 nrkk-telemetry-macros = { path = "../nrkk-telemetry-macros" }
 
+# New telemetry implementation (for backward compatibility layer)
+nrkk-rust-telemetry = { path = "../nrkk-rust-telemetry" }
+
 [dev-dependencies]
 tokio-test = "0.4"
+
+[features]
+default = []
+deprecation-warnings = []

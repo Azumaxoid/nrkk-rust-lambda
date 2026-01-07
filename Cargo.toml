@@ -1,5 +1,5 @@
 [workspace]
-members = [".", "nrkk-telemetry", "nrkk-telemetry-macros"]
+members = [".", "nrkk-telemetry", "nrkk-telemetry-macros", "nrkk-rust-telemetry"]
 
 [package]
 name = "nrkk-rust-lambda"
@@ -26,16 +26,6 @@ tracing = { version = "0.1", features = ["attributes", "log"] }
 tracing-subscriber = { version = "0.3", features = ["env-filter", "registry", "fmt", "ansi", "json"] }
 reqwest = { version = "0.11", features = ["json", "rustls-tls"], default-features = false }
 
-# OpenTelemetry dependencies v0.20
-opentelemetry = { version = "0.20", features = ["trace", "metrics", "logs"] }
-opentelemetry_sdk = { version = "0.20", features = ["trace", "metrics", "logs", "rt-tokio"] }
-opentelemetry-otlp = { version = "0.13", features = ["trace", "metrics", "logs", "http-proto", "reqwest-client", "reqwest-rustls"], default-features = false }
-opentelemetry-semantic-conventions = "0.12"
-opentelemetry_api = "0.20"
-opentelemetry-appender-log = "0.2"
-tracing-opentelemetry = "0.21"
-opentelemetry-appender-tracing = "0.2"
-
 uuid = { version = "1.0", features = ["v4"] }
 rand = "0.8"
 chrono = { version = "0.4", features = ["serde"] }
@@ -50,8 +40,9 @@ backtrace = "0.3"
 async-trait = "0.1"
 futures = "0.3"
 
-# Telemetry crate (internal)
+# Telemetry crates (internal)
 nrkk-telemetry = { path = "./nrkk-telemetry" }
+nrkk-rust-telemetry = { path = "./nrkk-rust-telemetry" }
 nrkk-telemetry-macros = { path = "./nrkk-telemetry-macros", features = ["lambda"] }
 
 
@@ -66,10 +57,6 @@ path = "src/main.rs"
 name = "server"
 path = "src/bin/server.rs"
 
-[[bin]]
-name = "simple_server"
-path = "src/bin/simple_server.rs"
-
 [[example]]
 name = "telemetry_manager_example"
 path = "examples/telemetry_manager_example.rs"
@@ -77,5 +64,17 @@ path = "examples/telemetry_manager_example.rs"
 [[example]]
 name = "telemetry_macros_example"
 path = "examples/telemetry_macros_example.rs"
+
+[[example]]
+name = "nrkk_rust_telemetry_example"
+path = "examples/nrkk_rust_telemetry_example.rs"
+
+[[example]]
+name = "telemetry_delegator_example"
+path = "examples/telemetry_delegator_example.rs"
+
+[[example]]
+name = "test_metrics_sending"
+path = "examples/test_metrics_sending.rs"
 
 
