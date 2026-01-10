@@ -4,8 +4,121 @@ use anyhow::Result;
 use std::env;
 use std::sync::{Arc, OnceLock};
 
+use lambda_runtime::Context;
+
 // Development用のグローバルマネージャー
 static GLOBAL_RUST_TELEMETRY_MANAGER: OnceLock<Arc<nrkk_rust_telemetry::TelemetryManager>> = OnceLock::new();
+
+/// nrkk-rust-telemetryのグローバルマネージャーを設定
+pub fn set_global_rust_telemetry_manager(manager: Arc<nrkk_rust_telemetry::TelemetryManager>) -> Result<(), Arc<nrkk_rust_telemetry::TelemetryManager>> {
+    GLOBAL_RUST_TELEMETRY_MANAGER.set(manager)
+}
+
+/// Lambda span guard wrapper
+/// 
+/// バックエンドに関係なく統一されたLambda span APIを提供します。
+pub enum LambdaSpanGuard {
+    /// 安定版バックエンド用（nrkk-telemetry）
+    Stable {
+        start_time: std::time::Instant,
+    },
+    /// 開発版バックエンド用（nrkk-rust-telemetry）
+    Development(nrkk_rust_telemetry::LambdaSpanGuard),
+}
+
+impl LambdaSpanGuard {
+    /// 安定版用のLambdaSpanGuardを作成
+    pub fn new_stable() -> Self {
+        Self::Stable {
+            start_time: std::time::Instant::now(),
+        }
+    }
+
+    /// 開発版用のLambdaSpanGuardを作成
+    pub fn new_development(guard: nrkk_rust_telemetry::LambdaSpanGuard) -> Self {
+        Self::Development(guard)
+    }
+
+    /// spanに属性を記録
+    pub fn record<T>(&self, field: &str, value: T)
+    where
+        T: tracing::field::Value,
+    {
+        match self {
+            LambdaSpanGuard::Stable { .. } => {
+                // nrkk-telemetryでは現在のspanに記録
+                let span = tracing::Span::current();
+                span.record(field, value);
+            }
+            LambdaSpanGuard::Development(guard) => {
+                guard.record(field, value);
+            }
+        }
+    }
+    
+    /// 経過時間を取得（ミリ秒）
+    pub fn elapsed_ms(&self) -> f64 {
+        match self {
+            LambdaSpanGuard::Stable { start_time } => {
+                start_time.elapsed().as_millis() as f64
+            }
+            LambdaSpanGuard::Development(guard) => {
+                guard.elapsed_ms()
+            }
+        }
+    }
+    
+    /// spanへの参照を取得
+    pub fn span(&self) -> Option<&tracing::Span> {
+        match self {
+            LambdaSpanGuard::Stable { .. } => {
+                // nrkk-telemetryでは現在のspanを返すことはできない
+                None
+            }
+            LambdaSpanGuard::Development(guard) => {
+                Some(guard.span())
+            }
+        }
+    }
+    
+    /// 手動でフラッシュを実行
+    pub async fn flush(&self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        match self {
+            LambdaSpanGuard::Stable { .. } => {
+                // nrkk-telemetryのフラッシュを実行
+                nrkk_telemetry::shutdown_telemetry().await;
+                Ok(())
+            }
+            LambdaSpanGuard::Development(_guard) => {
+                // nrkk-rust-telemetryのフラッシュは外部で管理
+                // グローバルマネージャーを使用
+                if let Some(manager) = crate::manual_instrumentation::get_global_telemetry_manager() {
+                    manager.force_flush().await.map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send + Sync>)
+                } else {
+                    tracing::warn!("⚠️ Global TelemetryManager not available for flush");
+                    Ok(())
+                }
+            }
+        }
+    }
+}
+
+impl Drop for LambdaSpanGuard {
+    fn drop(&mut self) {
+        match self {
+            LambdaSpanGuard::Stable { start_time } => {
+                let duration_ms = start_time.elapsed().as_millis() as f64;
+                let span = tracing::Span::current();
+                span.record("duration_ms", duration_ms);
+                tracing::info!("🚀 Lambda span guard (stable) dropped after {:.2}ms", duration_ms);
+            }
+            LambdaSpanGuard::Development(_) => {
+                // nrkk-rust-telemetryのLambdaSpanGuardが自動的にDropを処理
+                tracing::info!("🚀 Lambda span guard (development) dropped");
+            }
+        }
+    }
+}
 
 /// テレメトリバックエンドの選択
 #[derive(Debug, Clone, PartialEq)]
@@ -94,7 +207,7 @@ impl TelemetryDelegator {
             TelemetryBackend::Development => {
                 tracing::info!("🔄 Shutting down development telemetry");
                 if let Some(manager) = GLOBAL_RUST_TELEMETRY_MANAGER.get() {
-                    manager.shutdown().await;
+                    let _ = manager.shutdown().await;
                 } else {
                     tracing::warn!("⚠️ nrkk-rust-telemetry manager not initialized, falling back to nrkk-telemetry");
                     nrkk_telemetry::shutdown_telemetry().await;
@@ -208,6 +321,115 @@ impl TelemetryDelegator {
     pub fn is_development(&self) -> bool {
         self.backend == TelemetryBackend::Development
     }
+
+    /// Lambda instrumentation を初期化
+    /// 
+    /// # 引数
+    /// - `function_name`: Lambda関数名
+    /// - `event_payload`: イベントペイロード（HTTP情報抽出用）
+    /// - `context`: Lambda context
+    /// 
+    /// # 戻り値
+    /// Lambda用のspanガード
+    pub async fn init_lambda_instrumentation<T>(
+        &self,
+        function_name: &str,
+        event_payload: Option<&T>,
+        context: &Context,
+    ) -> Result<LambdaSpanGuard, Box<dyn std::error::Error + Send + Sync>>
+    where
+        T: serde::Serialize,
+    {
+        match self.backend {
+            TelemetryBackend::Stable => {
+                tracing::info!("🚀 Initializing Lambda instrumentation with stable backend: {}", function_name);
+                
+                // nrkk-telemetryでは手動でspanを作成
+                // 基本的なLambda情報を記録
+                let span = tracing::Span::current();
+                span.record("aws.requestId", &context.request_id);
+                span.record("aws.functionName", &std::env::var("AWS_LAMBDA_FUNCTION_NAME").unwrap_or_else(|_| "unknown".to_string()));
+                span.record("aws.functionVersion", &std::env::var("AWS_LAMBDA_FUNCTION_VERSION").unwrap_or_else(|_| "unknown".to_string()));
+                span.record("aws.invokedFunctionArn", &context.invoked_function_arn);
+                span.record("aws.remainingTimeInMillis", context.deadline);
+                span.record("faas.execution", &context.request_id);
+                span.record("faas.id", &context.invoked_function_arn);
+                
+                // HTTP情報を抽出（API Gatewayイベントの場合）
+                if let Some(payload) = event_payload {
+                    if let Ok(payload_json) = serde_json::to_value(payload) {
+                        // HTTP method
+                        if let Some(method) = payload_json.get("httpMethod").and_then(|v| v.as_str()) {
+                            span.record("http.method", method);
+                            span.record("http.request.method", method);
+                            
+                            // HTTP route/path
+                            if let Some(path) = payload_json.get("path").and_then(|v| v.as_str()) {
+                                span.record("http.route", path);
+                                span.record("http.target", path);
+                                
+                                // transaction.nameを生成
+                                let transaction_name = format!("WebTransaction/server/{} {}", method, path);
+                                span.record("transaction.name", &transaction_name);
+                            }
+                        }
+                        
+                        // HTTP scheme (通常はhttps)
+                        span.record("http.scheme", "https");
+                        
+                        // Host header
+                        if let Some(headers) = payload_json.get("headers").and_then(|v| v.as_object()) {
+                            if let Some(host) = headers.get("Host").and_then(|v| v.as_str()) {
+                                span.record("http.host", host);
+                                span.record("http.request.header.host", host);
+                            }
+                        }
+                        
+                        // Client IP from request context
+                        if let Some(request_context) = payload_json.get("requestContext").and_then(|v| v.as_object()) {
+                            if let Some(identity) = request_context.get("identity").and_then(|v| v.as_object()) {
+                                if let Some(source_ip) = identity.get("sourceIp").and_then(|v| v.as_str()) {
+                                    span.record("http.client_ip", source_ip);
+                                }
+                            }
+                        }
+                    }
+                }
+                
+                Ok(LambdaSpanGuard::new_stable())
+            }
+            TelemetryBackend::Development => {
+                tracing::info!("🚀 Initializing Lambda instrumentation with development backend: {}", function_name);
+                if let Some(manager) = GLOBAL_RUST_TELEMETRY_MANAGER.get() {
+                    let guard = manager.init_lambda_instrumentation(function_name, event_payload, context)
+                        .await
+                        .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send + Sync>)?;
+                    Ok(LambdaSpanGuard::new_development(guard))
+                } else {
+                    tracing::warn!("⚠️ nrkk-rust-telemetry manager not initialized, using stable fallback");
+                    Ok(LambdaSpanGuard::new_stable())
+                }
+            }
+        }
+    }
+
+    /// Lambda instrumentation を初期化（簡易版）
+    /// 
+    /// HTTP情報の抽出を行わない軽量版です。
+    /// 
+    /// # 引数
+    /// - `function_name`: Lambda関数名
+    /// - `context`: Lambda context
+    /// 
+    /// # 戻り値
+    /// Lambda用のspanガード
+    pub async fn init_simple_lambda_instrumentation(
+        &self,
+        function_name: &str,
+        context: &Context,
+    ) -> Result<LambdaSpanGuard, Box<dyn std::error::Error + Send + Sync>> {
+        self.init_lambda_instrumentation::<serde_json::Value>(function_name, None, context).await
+    }
 }
 
 impl Default for TelemetryDelegator {
@@ -266,6 +488,26 @@ pub fn record_user_info(user_id: &str, tenant_id: &str) {
 
 pub fn record_custom_metric(name: &str, value: f64) {
     global_delegator().record_custom_metric(name, value);
+}
+
+/// Lambda instrumentation を初期化（グローバル関数）
+pub async fn init_lambda_instrumentation<T>(
+    function_name: &str,
+    event_payload: Option<&T>,
+    context: &Context,
+) -> Result<LambdaSpanGuard, Box<dyn std::error::Error + Send + Sync>>
+where
+    T: serde::Serialize,
+{
+    global_delegator().init_lambda_instrumentation(function_name, event_payload, context).await
+}
+
+/// Lambda instrumentation を初期化（簡易版・グローバル関数）
+pub async fn init_simple_lambda_instrumentation(
+    function_name: &str,
+    context: &Context,
+) -> Result<LambdaSpanGuard, Box<dyn std::error::Error + Send + Sync>> {
+    global_delegator().init_simple_lambda_instrumentation(function_name, context).await
 }
 
 #[cfg(test)]

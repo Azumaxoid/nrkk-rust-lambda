@@ -126,7 +126,7 @@ async fn handle_request(
     // ユーザー・テナント情報を記録
     telemetry_manager.record_user_info(&request.user_id, &request.tenant_id);
     
-    match nrkk_rust_lambda::process_root_logic(&request).await {
+    match nrkk_rust_lambda::processes::process_root_logic(&request).await {
         Ok(response) => {
             let duration_ms = start_time.elapsed().as_millis() as f64;
             
@@ -180,7 +180,7 @@ async fn handle_users_request(
     // ユーザー・テナント情報を記録
     telemetry_manager.record_user_info(&request.user_id, &request.tenant_id);
     
-    match nrkk_rust_lambda::process_users_logic(&request).await {
+    match nrkk_rust_lambda::processes::process_users_logic(&request).await {
         Ok(response) => {
             let duration_ms = start_time.elapsed().as_millis() as f64;
             
@@ -235,7 +235,7 @@ async fn handle_orders_request(
     // ユーザー・テナント情報を記録
     telemetry_manager.record_user_info(&request.user_id, &request.tenant_id);
     
-    match nrkk_rust_lambda::process_orders_logic(&request).await {
+    match nrkk_rust_lambda::processes::process_orders_logic(&request).await {
         Ok(response) => {
             let duration_ms = start_time.elapsed().as_millis() as f64;
             
@@ -290,7 +290,7 @@ async fn handle_analytics_request(
     // ユーザー・テナント情報を記録
     telemetry_manager.record_user_info(&request.user_id, &request.tenant_id);
     
-    match nrkk_rust_lambda::process_analytics_logic(&request).await {
+    match nrkk_rust_lambda::processes::process_analytics_logic(&request).await {
         Ok(response) => {
             let duration_ms = start_time.elapsed().as_millis() as f64;
             tracing::Span::current().record("http.response.status_code", 200);
@@ -349,7 +349,7 @@ async fn handle_notifications_request(
     // ユーザー・テナント情報を記録
     telemetry_manager.record_user_info(&request.user_id, &request.tenant_id);
     
-    match nrkk_rust_lambda::process_notifications_logic(&request).await {
+    match nrkk_rust_lambda::processes::process_notifications_logic(&request).await {
         Ok(response) => {
             let duration_ms = start_time.elapsed().as_millis() as f64;
             tracing::Span::current().record("http.response.status_code", 200);
@@ -411,7 +411,7 @@ async fn handle_admin_request(
     // ユーザー・テナント情報を記録
     telemetry_manager.record_user_info(&request.user_id, &request.tenant_id);
     
-    match nrkk_rust_lambda::process_admin_logic(&request).await {
+    match nrkk_rust_lambda::processes::process_admin_logic(&request).await {
         Ok(response) => {
             let duration_ms = start_time.elapsed().as_millis() as f64;
             tracing::Span::current().record("http.response.status_code", 200);

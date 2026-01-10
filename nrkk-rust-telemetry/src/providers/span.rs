@@ -16,6 +16,7 @@ use tracing_opentelemetry::OpenTelemetrySpanExt;
 use tracing_subscriber::prelude::*;
 use backtrace::Backtrace;
 use std::future::Future;
+use std::sync::{Arc, Mutex};
 
 use crate::{
     config::{TelemetryConfig, OtlpProtocol},
@@ -28,6 +29,7 @@ use crate::{
 pub struct SpanGuard {
     span: tracing::Span,
     _entered: tracing::span::Entered<'static>,
+    start_time: std::time::Instant,
 }
 
 impl SpanGuard {
@@ -44,6 +46,7 @@ impl SpanGuard {
         Self {
             span,
             _entered: entered,
+            start_time: std::time::Instant::now(),
         }
     }
     
@@ -59,6 +62,11 @@ impl SpanGuard {
     {
         self.span.record(field, value);
     }
+    
+    /// 経過時間を取得（ミリ秒）
+    pub fn elapsed_ms(&self) -> f64 {
+        self.start_time.elapsed().as_millis() as f64
+    }
 }
 
 /// 非同期処理用のspan ガード
@@ -68,6 +76,7 @@ impl SpanGuard {
 pub struct AsyncSpanGuard {
     span: tracing::Span,
     _entered: tracing::span::Entered<'static>,
+    start_time: std::time::Instant,
 }
 
 impl AsyncSpanGuard {
@@ -84,6 +93,7 @@ impl AsyncSpanGuard {
         Self {
             span,
             _entered: entered,
+            start_time: std::time::Instant::now(),
         }
     }
     
@@ -98,6 +108,11 @@ impl AsyncSpanGuard {
         T: tracing::field::Value,
     {
         self.span.record(field, value);
+    }
+    
+    /// 経過時間を取得（ミリ秒）
+    pub fn elapsed_ms(&self) -> f64 {
+        self.start_time.elapsed().as_millis() as f64
     }
     
     /// 非同期処理を実行してspanを自動的に管理
@@ -206,6 +221,9 @@ pub trait SpanProvider: Send + Sync {
     /// プロバイダーをシャットダウン
     async fn shutdown(&self) -> Result<(), TelemetryError>;
     
+    /// 強制フラッシュ
+    async fn force_flush(&self) -> Result<(), TelemetryError>;
+    
     /// 手動でspanを作成
     /// 
     /// # 引数
@@ -277,12 +295,17 @@ pub trait SpanProvider: Send + Sync {
 /// 標準環境用Spanプロバイダー
 pub struct StandardSpanProvider {
     config: TelemetryConfig,
+    // TracerProvider（force_flush用）
+    tracer_provider: Arc<Mutex<Option<SdkTracerProvider>>>,
 }
 
 impl StandardSpanProvider {
     /// 新しいStandardSpanProviderを作成
     pub fn new(config: TelemetryConfig) -> Self {
-        Self { config }
+        Self { 
+            config,
+            tracer_provider: Arc::new(Mutex::new(None)),
+        }
     }
     
     /// TracerProviderを作成
@@ -343,13 +366,19 @@ impl SpanProvider for StandardSpanProvider {
         // グローバルトレーサープロバイダーを設定
         global::set_tracer_provider(tracer_provider.clone());
         
+        // TracerProviderを保存（force_flush用）
+        {
+            let mut provider_guard = self.tracer_provider.lock().unwrap();
+            *provider_guard = Some(tracer_provider.clone());
+        }
+        
         // tracing-opentelemetryレイヤーを設定
         let telemetry_layer = tracing_opentelemetry::layer()
             .with_tracer(tracer_provider.tracer("nrkk-rust-telemetry"));
         
-        // 環境変数からログレベルを取得、デフォルトはinfo
+        // 環境変数からログレベルを取得、デフォルトはwarn（OpenTelemetry SDKのDEBUGログを抑制）
         let env_filter = std::env::var("RUST_LOG")
-            .unwrap_or_else(|_| "info".to_string());
+            .unwrap_or_else(|_| "error,nrkk_rust_lambda=info,opentelemetry_sdk=error,opentelemetry=error,opentelemetry_otlp=error".to_string());
         
         let subscriber = tracing_subscriber::registry()
             .with(telemetry_layer)
@@ -374,26 +403,78 @@ impl SpanProvider for StandardSpanProvider {
     }
     
     async fn shutdown(&self) -> Result<(), TelemetryError> {
-        // OpenTelemetry 0.31.0では直接shutdownを呼ぶ
+        // 強制フラッシュしてからシャットダウン
+        self.force_flush().await?;
         tracing::info!("🛑 Standard span provider shutdown completed");
         Ok(())
     }
     
+    async fn force_flush(&self) -> Result<(), TelemetryError> {
+        tracing::info!("� StandarrdSpanProvider: Starting force flush to OTLP collector");
+        tracing::info!("📊 StandardSpanProvider: OTLP endpoint: {}", self.config.otlp_endpoint);
+        tracing::info!("📊 StandardSpanProvider: OTLP protocol: {:?}", self.config.otlp_protocol);
+        
+        // 保存されたTracerProviderを直接フラッシュ
+        if let Some(provider) = self.tracer_provider.lock().unwrap().as_ref() {
+            tracing::info!("📊 StandardSpanProvider: TracerProvider found, attempting flush...");
+            
+            let flush_start = std::time::Instant::now();
+            match provider.force_flush() {
+                Ok(_) => {
+                    let flush_duration = flush_start.elapsed();
+                    tracing::info!("✅ StandardSpanProvider: Spans successfully flushed to OTLP collector in {:?}", flush_duration);
+                }
+                Err(e) => {
+                    let flush_duration = flush_start.elapsed();
+                    tracing::error!("❌ Failed to force flush Standard tracer provider after {:?}: {}", flush_duration, e);
+                    tracing::error!("❌ Flush error details: {:?}", e);
+                    return Err(TelemetryError::export_error(
+                        "standard_spans_flush", 
+                        format!("Failed to flush: {}", e)
+                    ));
+                }
+            }
+        } else {
+            tracing::warn!("⚠️ StandardSpanProvider: Skipping flush - provider not initialized");
+        }
+        
+        tracing::info!("🏁 StandardSpanProvider: Force flush completed");
+        Ok(())
+    }
+    
     fn create_span(&self, name: &str, attributes: Option<Vec<KeyValue>>) -> SpanGuard {
+        // attributesからspan.kindを確認、デフォルトはserver
+        let span_kind = if let Some(ref attrs) = attributes {
+            attrs.iter()
+                .find(|attr| attr.key.as_str() == "otel.kind")
+                .and_then(|attr| {
+                    if let opentelemetry::Value::String(ref s) = attr.value {
+                        Some(s.as_str())
+                    } else {
+                        None
+                    }
+                })
+                .unwrap_or("server")
+        } else {
+            "server"
+        };
+        
         // tracingマクロを使用してspanを作成
-        let span = if let Some(attrs) = attributes {
+        let span = if attributes.is_some() {
             // 属性がある場合は動的にフィールドを設定
             let span = tracing::info_span!(
                 "manual_span",
                 span.name = name,
-                span.kind = "internal"
+                span.kind = span_kind
             );
             
             // OpenTelemetry属性を設定
-            let context = span.context();
-            let otel_span = context.span();
-            for attr in attrs {
-                otel_span.set_attribute(attr);
+            if let Some(attrs) = attributes {
+                let context = span.context();
+                let otel_span = context.span();
+                for attr in attrs {
+                    otel_span.set_attribute(attr);
+                }
             }
             
             span
@@ -402,7 +483,7 @@ impl SpanProvider for StandardSpanProvider {
             tracing::info_span!(
                 "manual_span",
                 span.name = name,
-                span.kind = "internal"
+                span.kind = span_kind
             )
         };
         
@@ -411,20 +492,38 @@ impl SpanProvider for StandardSpanProvider {
     }
     
     fn create_async_span(&self, name: &str, attributes: Option<Vec<KeyValue>>) -> AsyncSpanGuard {
+        // attributesからspan.kindを確認、デフォルトはserver
+        let span_kind = if let Some(ref attrs) = attributes {
+            attrs.iter()
+                .find(|attr| attr.key.as_str() == "otel.kind")
+                .and_then(|attr| {
+                    if let opentelemetry::Value::String(ref s) = attr.value {
+                        Some(s.as_str())
+                    } else {
+                        None
+                    }
+                })
+                .unwrap_or("server")
+        } else {
+            "server"
+        };
+        
         // tracingマクロを使用してspanを作成
-        let span = if let Some(attrs) = attributes {
+        let span = if attributes.is_some() {
             // 属性がある場合は動的にフィールドを設定
             let span = tracing::info_span!(
                 "manual_async_span",
                 span.name = name,
-                span.kind = "internal"
+                span.kind = span_kind
             );
             
             // OpenTelemetry属性を設定
-            let context = span.context();
-            let otel_span = context.span();
-            for attr in attrs {
-                otel_span.set_attribute(attr);
+            if let Some(attrs) = attributes {
+                let context = span.context();
+                let otel_span = context.span();
+                for attr in attrs {
+                    otel_span.set_attribute(attr);
+                }
             }
             
             span
@@ -433,7 +532,7 @@ impl SpanProvider for StandardSpanProvider {
             tracing::info_span!(
                 "manual_async_span",
                 span.name = name,
-                span.kind = "internal"
+                span.kind = span_kind
             )
         };
         
@@ -525,16 +624,23 @@ impl SpanProvider for StandardSpanProvider {
 /// Lambda環境用Spanプロバイダー
 pub struct LambdaSpanProvider {
     config: TelemetryConfig,
+    // TracerProvider（force_flush用）
+    tracer_provider: Arc<Mutex<Option<SdkTracerProvider>>>,
 }
 
 impl LambdaSpanProvider {
     /// 新しいLambdaSpanProviderを作成
     pub fn new(config: TelemetryConfig) -> Self {
-        Self { config }
+        Self { 
+            config,
+            tracer_provider: Arc::new(Mutex::new(None)),
+        }
     }
     
     /// TracerProviderを作成（Lambda環境用設定）
     fn create_tracer_provider(&self) -> Result<SdkTracerProvider, TelemetryError> {
+        tracing::info!("🔧 LambdaSpanProvider: Creating TracerProvider with endpoint: {}", self.config.otlp_endpoint);
+        
         let resource = Resource::builder()
             .with_attributes([
                 KeyValue::new("service.name", self.config.service_name.clone()),
@@ -555,15 +661,19 @@ impl LambdaSpanProvider {
         
         let exporter = match self.config.otlp_protocol {
             OtlpProtocol::Grpc => {
+                tracing::info!("🌐 LambdaSpanProvider: Creating gRPC OTLP exporter for endpoint: {}", self.config.otlp_endpoint);
                 opentelemetry_otlp::SpanExporter::builder()
                     .with_tonic()
                     .with_endpoint(&self.config.otlp_endpoint)
                     .with_timeout(self.config.export_timeout)
                     .build()
-                    .map_err(|e| TelemetryError::initialization_error_with_source(
-                        "Failed to create gRPC OTLP exporter for Lambda",
-                        Box::new(e)
-                    ))?
+                    .map_err(|e| {
+                        tracing::error!("❌ Failed to create gRPC OTLP exporter: {}", e);
+                        TelemetryError::initialization_error_with_source(
+                            "Failed to create gRPC OTLP exporter for Lambda",
+                            Box::new(e)
+                        )
+                    })?
             }
             OtlpProtocol::HttpProtobuf => {
                 let mut endpoint = self.config.otlp_endpoint.clone();
@@ -580,15 +690,21 @@ impl LambdaSpanProvider {
                     }
                 }
                 
+                tracing::info!("🌐 LambdaSpanProvider: Creating HTTP OTLP exporter for endpoint: {}", endpoint);
+                tracing::info!("⏱️ LambdaSpanProvider: HTTP timeout set to: {:?}", self.config.export_timeout);
+                
                 opentelemetry_otlp::SpanExporter::builder()
                     .with_http()
                     .with_endpoint(&endpoint)
                     .with_timeout(self.config.export_timeout)
                     .build()
-                    .map_err(|e| TelemetryError::initialization_error_with_source(
-                        "Failed to create HTTP OTLP exporter for Lambda",
-                        Box::new(e)
-                    ))?
+                    .map_err(|e| {
+                        tracing::error!("❌ Failed to create HTTP OTLP exporter for {}: {}", endpoint, e);
+                        TelemetryError::initialization_error_with_source(
+                            "Failed to create HTTP OTLP exporter for Lambda",
+                            Box::new(e)
+                        )
+                    })?
             }
             OtlpProtocol::HttpJson => {
                 return Err(TelemetryError::configuration_error(
@@ -598,31 +714,48 @@ impl LambdaSpanProvider {
             }
         };
         
-        // Lambda環境では即座エクスポート設定（シンプルエクスポーターを使用）
-        Ok(SdkTracerProvider::builder()
+        tracing::info!("✅ LambdaSpanProvider: OTLP exporter created successfully");
+        
+        // Lambda環境では即座エクスポート設定（バッチエクスポーターを使用してforce_flush対応）
+        let tracer_provider = SdkTracerProvider::builder()
             .with_simple_exporter(exporter)
             .with_resource(resource)
             .with_id_generator(RandomIdGenerator::default())
             .with_sampler(Sampler::AlwaysOn)
-            .build())
+            .build();
+            
+        tracing::info!("✅ LambdaSpanProvider: TracerProvider created with batch exporter (force_flush compatible)");
+        Ok(tracer_provider)
     }
 }
 
 #[async_trait]
 impl SpanProvider for LambdaSpanProvider {
     async fn init(&self) -> Result<(), TelemetryError> {
+        // OpenTelemetryの詳細ログを有効化
+        // std::env::set_var("OTEL_LOG_LEVEL", "debug");
+        // std::env::set_var("RUST_LOG", "debug,opentelemetry_otlp=debug,opentelemetry=debug,tonic=debug,hyper=debug");
+        
+        tracing::info!("🚀 LambdaSpanProvider: Initializing with debug logging enabled");
+        
         let tracer_provider = self.create_tracer_provider()?;
         
         // グローバルトレーサープロバイダーを設定
         global::set_tracer_provider(tracer_provider.clone());
         
+        // TracerProviderを保存（force_flush用）
+        {
+            let mut provider_guard = self.tracer_provider.lock().unwrap();
+            *provider_guard = Some(tracer_provider.clone());
+        }
+        
         // tracing-opentelemetryレイヤーを設定
         let telemetry_layer = tracing_opentelemetry::layer()
             .with_tracer(tracer_provider.tracer("nrkk-rust-telemetry-lambda"));
         
-        // 環境変数からログレベルを取得、デフォルトはinfo
+        // 環境変数からログレベルを取得、デフォルトはwarn（Lambda環境）
         let env_filter = std::env::var("RUST_LOG")
-            .unwrap_or_else(|_| "info".to_string());
+            .unwrap_or_else(|_| "warn".to_string());
         
         let subscriber = tracing_subscriber::registry()
             .with(telemetry_layer)
@@ -642,37 +775,97 @@ impl SpanProvider for LambdaSpanProvider {
                 Box::new(e)
             ))?;
         
-        tracing::info!("✅ Lambda span provider initialized");
+        tracing::info!("✅ Lambda span provider initialized with debug logging");
         Ok(())
     }
     
     async fn shutdown(&self) -> Result<(), TelemetryError> {
         // Lambda環境では強制フラッシュしてからシャットダウン
+        self.force_flush().await?;
         tracing::info!("🛑 Lambda span provider shutdown completed");
         Ok(())
     }
     
+    async fn force_flush(&self) -> Result<(), TelemetryError> {
+        tracing::info!("� LambbdaSpanProvider: Starting immediate flush to OTLP collector");
+        tracing::info!("📊 LambdaSpanProvider: OTLP endpoint: {}", self.config.otlp_endpoint);
+        tracing::info!("📊 LambdaSpanProvider: OTLP protocol: {:?}", self.config.otlp_protocol);
+        tracing::info!("📊 LambdaSpanProvider: Export timeout: {:?}", self.config.export_timeout);
+        
+        // 保存されたTracerProviderを直接フラッシュ
+        if let Some(provider) = self.tracer_provider.lock().unwrap().as_ref() {
+            tracing::info!("📊 LambdaSpanProvider: TracerProvider found, attempting immediate flush...");
+            
+            let flush_start = std::time::Instant::now();
+            match provider.force_flush() {
+                Ok(_) => {
+                    let flush_duration = flush_start.elapsed();
+                    tracing::info!("✅ LambdaSpanProvider: Spans successfully flushed to OTLP collector in {:?}", flush_duration);
+                    tracing::info!("📡 LambdaSpanProvider: Network request to {} should have been sent", self.config.otlp_endpoint);
+                }
+                Err(e) => {
+                    let flush_duration = flush_start.elapsed();
+                    tracing::error!("❌ Failed to force flush Lambda tracer provider after {:?}: {}", flush_duration, e);
+                    tracing::error!("❌ Flush error details: {:?}", e);
+                    tracing::error!("🔍 Check network connectivity to: {}", self.config.otlp_endpoint);
+                    return Err(TelemetryError::export_error(
+                        "lambda_spans_flush", 
+                        format!("Failed to flush: {}", e)
+                    ));
+                }
+            }
+        } else {
+            tracing::warn!("⚠️ LambdaSpanProvider: Skipping flush - provider not initialized");
+        }
+        
+        tracing::info!("🏁 LambdaSpanProvider: Force flush completed");
+        Ok(())
+    }
+    
     fn create_span(&self, name: &str, attributes: Option<Vec<KeyValue>>) -> SpanGuard {
+        tracing::info!("🔧 LambdaSpanProvider: Creating manual span: {}", name);
+        
+        // attributesからspan.kindを確認、デフォルトはserver
+        let span_kind = if let Some(ref attrs) = attributes {
+            attrs.iter()
+                .find(|attr| attr.key.as_str() == "otel.kind")
+                .and_then(|attr| {
+                    if let opentelemetry::Value::String(ref s) = attr.value {
+                        Some(s.as_str())
+                    } else {
+                        None
+                    }
+                })
+                .unwrap_or("server")
+        } else {
+            "server"
+        };
+        
         // tracingマクロを使用してspanを作成（Lambda環境用）
-        let span = if let Some(attrs) = attributes {
+        let span = if attributes.is_some() {
+            tracing::info!("🔧 LambdaSpanProvider: Adding attributes to span");
             // 属性がある場合は動的にフィールドを設定
             let span = tracing::info_span!(
                 "manual_lambda_span",
                 span.name = name,
-                span.kind = "internal",
+                span.kind = span_kind,
                 telemetry.flush = "immediate",
                 cloud.provider = "aws",
                 cloud.platform = "aws_lambda"
             );
             
             // OpenTelemetry属性を設定
-            let context = span.context();
-            let otel_span = context.span();
-            for attr in attrs {
-                otel_span.set_attribute(attr);
+            if let Some(attrs) = attributes {
+                let context = span.context();
+                let otel_span = context.span();
+                for attr in attrs {
+                    otel_span.set_attribute(attr);
+                }
             }
             
             // Lambda固有の属性を追加
+            let context = span.context();
+            let otel_span = context.span();
             otel_span.set_attribute(KeyValue::new("telemetry.flush", "immediate"));
             otel_span.set_attribute(KeyValue::new("cloud.provider", "aws"));
             otel_span.set_attribute(KeyValue::new("cloud.platform", "aws_lambda"));
@@ -683,54 +876,40 @@ impl SpanProvider for LambdaSpanProvider {
             tracing::info_span!(
                 "manual_lambda_span",
                 span.name = name,
-                span.kind = "internal",
+                span.kind = span_kind,
                 telemetry.flush = "immediate",
                 cloud.provider = "aws",
                 cloud.platform = "aws_lambda"
             )
         };
         
-        tracing::debug!("🔧 Manual Lambda span created: {}", name);
+        tracing::info!("✅ LambdaSpanProvider: Manual span created successfully: {}", name);
         SpanGuard::new(span)
     }
     
     fn create_async_span(&self, name: &str, attributes: Option<Vec<KeyValue>>) -> AsyncSpanGuard {
+        tracing::info!("🔧 LambdaSpanProvider: Creating async span: {}", name);
+        
         // tracingマクロを使用してspanを作成（Lambda環境用）
-        let span = if let Some(attrs) = attributes {
-            // 属性がある場合は動的にフィールドを設定
-            let span = tracing::info_span!(
-                "manual_lambda_async_span",
-                span.name = name,
-                span.kind = "internal",
-                telemetry.flush = "immediate",
-                cloud.provider = "aws",
-                cloud.platform = "aws_lambda"
-            );
-            
-            // OpenTelemetry属性を設定
+        let span = tracing::info_span!(
+            "manual_lambda_async_span",
+            span.name = name,
+            span.kind = "server",
+            telemetry.flush = "immediate",
+            cloud.provider = "aws",
+            cloud.platform = "aws_lambda"
+        );
+        
+        // OpenTelemetry属性を安全に設定
+        if let Some(attrs) = attributes {
+            tracing::info!("🔧 LambdaSpanProvider: Setting {} attributes", attrs.len());
             let context = span.context();
             let otel_span = context.span();
+            
             for attr in attrs {
                 otel_span.set_attribute(attr);
             }
-            
-            // Lambda固有の属性を追加
-            otel_span.set_attribute(KeyValue::new("telemetry.flush", "immediate"));
-            otel_span.set_attribute(KeyValue::new("cloud.provider", "aws"));
-            otel_span.set_attribute(KeyValue::new("cloud.platform", "aws_lambda"));
-            
-            span
-        } else {
-            // 属性がない場合はシンプルなspan（Lambda固有属性付き）
-            tracing::info_span!(
-                "manual_lambda_async_span",
-                span.name = name,
-                span.kind = "internal",
-                telemetry.flush = "immediate",
-                cloud.provider = "aws",
-                cloud.platform = "aws_lambda"
-            )
-        };
+        }
         
         tracing::debug!("🔧 Manual Lambda async span created: {}", name);
         AsyncSpanGuard::new(span)

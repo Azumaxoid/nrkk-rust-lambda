@@ -12,6 +12,9 @@ anyhow = "1.0"
 thiserror = "1.0"
 log = "0.4"
 
+# Lambda runtime (optional)
+lambda_runtime = { version = "0.13", optional = true }
+
 # Tracing dependencies
 tracing = { version = "0.1", features = ["attributes"] }
 tracing-subscriber = { version = "0.3", features = ["env-filter", "registry", "fmt", "ansi", "json", "std", "time"] }
@@ -33,6 +36,10 @@ uuid = { version = "1.0", features = ["v4"] }
 chrono = { version = "0.4", features = ["serde"] }
 rand = "0.8"
 backtrace = "0.3"
+
+[features]
+default = ["lambda"]
+lambda = ["lambda_runtime"]
 
 [dev-dependencies]
 tokio-test = "0.4"

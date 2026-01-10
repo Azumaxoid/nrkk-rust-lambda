@@ -200,8 +200,11 @@ impl MetricsProvider for StandardMetricsProvider {
         // OpenTelemetry instruments に記録（Delta temporality）
         let attributes = vec![
             KeyValue::new("http.method", method.to_string()),
+            KeyValue::new("http.request.method", method.to_string()),
             KeyValue::new("http.route", endpoint.to_string()),
             KeyValue::new("http.status_code", status_code.to_string()),
+            KeyValue::new("transaction.type", "Web"), 
+            KeyValue::new("transaction.name", format!("WebTransaction/server/{} {}", method.to_string(), endpoint.to_string())),
         ];
 
         // グローバルメーターを使用してメトリクスを記録
@@ -310,7 +313,10 @@ impl MetricsProvider for StandardMetricsProvider {
         // OpenTelemetry instruments に記録（Delta temporality）
         let attributes = vec![
             KeyValue::new("http.method", method.to_string()),
+            KeyValue::new("http.request.method", method.to_string()),
             KeyValue::new("http.route", endpoint.to_string()),
+            KeyValue::new("transaction.type", "Web"), 
+            KeyValue::new("transaction.name", format!("WebTransaction/server/{} {}", method.to_string(), endpoint.to_string())),
         ];
 
         let meter = opentelemetry::global::meter("nrkk-rust-telemetry");
@@ -482,9 +488,11 @@ impl MetricsProvider for LambdaMetricsProvider {
         // OpenTelemetry instruments に記録（Lambda用属性付き、Delta temporality）
         let attributes = vec![
             KeyValue::new("http.method", method.to_string()),
+            KeyValue::new("http.request.method", method.to_string()),
             KeyValue::new("http.route", endpoint.to_string()),
             KeyValue::new("http.status_code", status_code.to_string()),
-            KeyValue::new("faas.execution", "lambda"),
+            KeyValue::new("transaction.type", "Web"), 
+            KeyValue::new("transaction.name", format!("WebTransaction/server/{} {}", method.to_string(), endpoint.to_string())),
         ];
 
         let meter = opentelemetry::global::meter("nrkk-rust-telemetry");

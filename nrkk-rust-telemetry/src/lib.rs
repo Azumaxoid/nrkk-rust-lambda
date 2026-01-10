@@ -13,7 +13,10 @@ pub use config::TelemetryConfig;
 pub use error::TelemetryError;
 pub use factory::{TelemetryFactory, EnvironmentType};
 pub use manager::TelemetryManager;
-pub use providers::{SpanProvider, StandardSpanProvider, LambdaSpanProvider, MetricsProvider, LoggingProvider};
+pub use providers::{SpanProvider, StandardSpanProvider, LambdaSpanProvider, MetricsProvider, LoggingProvider, SpanGuard, AsyncSpanGuard};
+
+#[cfg(feature = "lambda")]
+pub use manager::LambdaSpanGuard;
 
 // Re-export OpenTelemetry types for convenience
 pub use opentelemetry::KeyValue;
