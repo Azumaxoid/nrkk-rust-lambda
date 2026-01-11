@@ -231,22 +231,8 @@ impl TelemetryManager {
         self.metrics_provider.record_body_size(endpoint, method, request_size, response_size);
     }
 
-    // ログ関連メソッド
-
-    /// 情報ログを記録
-    pub fn log_info(&self, message: &str) {
-        self.logging_provider.log_info(message);
-    }
-
-    /// エラーログを記録
-    pub fn log_error(&self, message: &str) {
-        self.logging_provider.log_error(message);
-    }
-
-    /// デバッグログを記録
-    pub fn log_debug(&self, message: &str) {
-        self.logging_provider.log_debug(message);
-    }
+    // ログ関連メソッドは削除 - 直接tracing::info!などを使用してください
+    // ログはspanのイベントとしてOTel Collectorに自動送信されます
 
     /// 設定を取得
     pub fn config(&self) -> &TelemetryConfig {

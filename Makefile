@@ -30,12 +30,24 @@ synth:
 build-lambda:
 	./build-lambda.sh
 
+# Lambda バイナリのビルド（手動計装版）
+build-lambda-manual:
+	./build-lambda.sh manual
+
 # デプロイ
 deploy: build build-lambda
 	npx cdk deploy --require-approval never
 
+# デプロイ（手動計装版）
+deploy-manual: build build-lambda-manual
+	npx cdk deploy --require-approval never
+
 # デプロイ
 deployTest: deploy
+	./test-3-routes.sh
+
+# デプロイテスト（手動計装版）
+deployTest-manual: deploy-manual
 	./test-3-routes.sh
 # 破棄
 destroy:

@@ -29,6 +29,7 @@ exporters:
     endpoint: https://otlp.nr-data.net:4318
     headers:
       api-key: ${NEW_RELIC_LICENSE_KEY}
+
     compression: gzip
     timeout: 30s
     retry_on_failure:
@@ -44,17 +45,11 @@ exporters:
     sampling_thereafter: 1  # その後も全て出力
 
 service:
-  telemetry:
-    logs:
-      level: debug  # デバッグレベルに変更
-    metrics:
-      level: detailed
-  
   pipelines:
     traces:
       receivers: [otlp]
       processors: [resource, batch]
-      exporters: [otlphttp/newrelic]
+      exporters: [debug, otlphttp/newrelic]
     
     metrics:
       receivers: [otlp]

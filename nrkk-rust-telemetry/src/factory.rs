@@ -126,7 +126,8 @@ impl TelemetryFactory {
                 }
                 #[cfg(not(test))]
                 {
-                    Arc::new(crate::providers::LambdaLoggingProvider::new(config.clone()))
+                    tracing::info!("🏭 Creating OpenTelemetryLoggingProvider for Lambda environment");
+                    Arc::new(crate::providers::OpenTelemetryLoggingProvider::new(config.clone()))
                 }
             }
         }

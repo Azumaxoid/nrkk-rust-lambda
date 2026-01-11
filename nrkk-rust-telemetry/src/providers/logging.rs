@@ -1,10 +1,15 @@
 //! ログプロバイダーの実装
+//! 
+//! tracing::info!などのマクロで記録したログは、tracing-opentelemetryレイヤーを通じて
+//! spanのイベントとしてOTel Collectorに自動的に送信されます。
+//! 
+//! 特別なログプロバイダーは不要で、既存のtracingマクロをそのまま使用できます。
 
 use async_trait::async_trait;
 use crate::error::TelemetryError;
 use crate::config::TelemetryConfig;
 
-/// ログプロバイダートレイト
+/// ログプロバイダートレイト（互換性のため保持）
 #[async_trait]
 pub trait LoggingProvider: Send + Sync {
     /// プロバイダーを初期化
@@ -13,14 +18,42 @@ pub trait LoggingProvider: Send + Sync {
     /// プロバイダーをシャットダウン
     async fn shutdown(&self) -> Result<(), TelemetryError>;
     
-    /// 情報ログを記録
-    fn log_info(&self, message: &str);
+    /// 強制フラッシュ
+    async fn force_flush(&self) -> Result<(), TelemetryError>;
+}
+
+/// OpenTelemetryログプロバイダー
+/// 
+/// tracing::info!などのマクロで記録したログは、tracing-opentelemetryレイヤーを通じて
+/// spanのイベントとしてOTel Collectorに自動的に送信されます。
+pub struct OpenTelemetryLoggingProvider {
+    _config: TelemetryConfig,
+}
+
+impl OpenTelemetryLoggingProvider {
+    /// 新しいプロバイダーを作成
+    pub fn new(config: TelemetryConfig) -> Self {
+        Self { _config: config }
+    }
+}
+
+#[async_trait]
+impl LoggingProvider for OpenTelemetryLoggingProvider {
+    async fn init(&self) -> Result<(), TelemetryError> {
+        tracing::info!("📝 OpenTelemetryLoggingProvider initialized");
+        tracing::info!("💡 Use tracing::info!(), tracing::error!(), etc. - logs are sent as span events to OTel Collector");
+        Ok(())
+    }
     
-    /// エラーログを記録
-    fn log_error(&self, message: &str);
+    async fn shutdown(&self) -> Result<(), TelemetryError> {
+        tracing::info!("📝 OpenTelemetryLoggingProvider shutdown completed");
+        Ok(())
+    }
     
-    /// デバッグログを記録
-    fn log_debug(&self, message: &str);
+    async fn force_flush(&self) -> Result<(), TelemetryError> {
+        // ログはspanのイベントとして送信されるため、spanのフラッシュで処理される
+        Ok(())
+    }
 }
 
 /// 標準ログプロバイダー（基本実装）
@@ -31,16 +64,14 @@ pub struct StandardLoggingProvider {
 impl StandardLoggingProvider {
     /// 新しいプロバイダーを作成
     pub fn new(config: TelemetryConfig) -> Self {
-        Self {
-            _config: config,
-        }
+        Self { _config: config }
     }
 }
 
 #[async_trait]
 impl LoggingProvider for StandardLoggingProvider {
     async fn init(&self) -> Result<(), TelemetryError> {
-        tracing::info!("📝 StandardLoggingProvider initialized (basic implementation)");
+        tracing::info!("📝 StandardLoggingProvider initialized");
         Ok(())
     }
     
@@ -49,54 +80,7 @@ impl LoggingProvider for StandardLoggingProvider {
         Ok(())
     }
     
-    fn log_info(&self, message: &str) {
-        tracing::info!("{}", message);
-    }
-    
-    fn log_error(&self, message: &str) {
-        tracing::error!("{}", message);
-    }
-    
-    fn log_debug(&self, message: &str) {
-        tracing::debug!("{}", message);
-    }
-}
-
-/// Lambda ログプロバイダー（基本実装）
-pub struct LambdaLoggingProvider {
-    _config: TelemetryConfig,
-}
-
-impl LambdaLoggingProvider {
-    /// 新しいプロバイダーを作成
-    pub fn new(config: TelemetryConfig) -> Self {
-        Self {
-            _config: config,
-        }
-    }
-}
-
-#[async_trait]
-impl LoggingProvider for LambdaLoggingProvider {
-    async fn init(&self) -> Result<(), TelemetryError> {
-        tracing::info!("📝 LambdaLoggingProvider initialized (basic implementation)");
+    async fn force_flush(&self) -> Result<(), TelemetryError> {
         Ok(())
-    }
-    
-    async fn shutdown(&self) -> Result<(), TelemetryError> {
-        tracing::info!("📝 LambdaLoggingProvider shutdown");
-        Ok(())
-    }
-    
-    fn log_info(&self, message: &str) {
-        tracing::info!("{}", message);
-    }
-    
-    fn log_error(&self, message: &str) {
-        tracing::error!("{}", message);
-    }
-    
-    fn log_debug(&self, message: &str) {
-        tracing::debug!("{}", message);
     }
 }

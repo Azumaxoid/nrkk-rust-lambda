@@ -26,7 +26,7 @@ export class NrkkRustLambdaStack extends cdk.Stack {
       ],
       environment: {
         // 基本設定
-        RUST_LOG: 'warn,nrkk_rust_lambda=info,nrkk_rust_telemetry=info,tracing::instrument=off',  // デバッグログを有効化
+        RUST_LOG: 'info,tracing::instrument=off',  // デバッグログを有効化
         NO_COLOR: '1',
         OTEL_LOG_LEVEL: 'error',
         // NRKK Lambda Mode（Lambda専用テレメトリーを有効化）
@@ -56,7 +56,7 @@ export class NrkkRustLambdaStack extends cdk.Stack {
         OTEL_RESOURCE_ATTRIBUTES_NODE_NAME: '', // 不要な属性を無効化
         
         // New Relic License Key（AWS ADOT Layer用）
-        NEW_RELIC_LICENSE_KEY: 'b0f67e771dc5cc216948ab4d0ddd2c8dFFFFNRAL',
+        NEW_RELIC_LICENSE_KEY: '',
         
         // パフォーマンス最適化
         OTEL_TRACES_SAMPLER: 'always_on', // 100%サンプリング（テスト用）

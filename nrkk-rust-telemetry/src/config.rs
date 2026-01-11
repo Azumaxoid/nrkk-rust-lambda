@@ -25,7 +25,6 @@ pub struct TelemetryConfig {
     pub service_version: String,
     pub environment: String,
     pub otlp_endpoint: String,
-    pub otel_endpoint: String, // 後方互換性のため
     pub otlp_protocol: OtlpProtocol,
     pub export_timeout: Duration,
     pub batch_timeout: Duration,
@@ -48,8 +47,7 @@ impl Default for TelemetryConfig {
             service_name: "nrkk-rust-telemetry".to_string(),
             service_version: "0.1.0".to_string(),
             environment: "development".to_string(),
-            otlp_endpoint: endpoint.clone(),
-            otel_endpoint: endpoint, // 後方互換性のため
+            otlp_endpoint: endpoint,
             otlp_protocol: protocol,
             export_timeout: Duration::from_secs(30),
             batch_timeout: Duration::from_secs(5),
@@ -92,12 +90,10 @@ impl TelemetryConfig {
             // Lambda環境では適切なパスを自動追加
             if std::env::var("AWS_LAMBDA_FUNCTION_NAME").is_ok() && endpoint == "http://localhost:4318" {
                 // Lambda Extension Layerの場合、パスは自動的にSDKが追加するため、ベースURLのみ設定
-                config.otlp_endpoint = endpoint.clone();
-                config.otel_endpoint = endpoint; // 後方互換性のため
+                config.otlp_endpoint = endpoint;
                 tracing::info!("🔧 Lambda environment detected, using endpoint: {}", config.otlp_endpoint);
             } else {
-                config.otlp_endpoint = endpoint.clone();
-                config.otel_endpoint = endpoint; // 後方互換性のため
+                config.otlp_endpoint = endpoint;
             }
         }
 
@@ -181,9 +177,7 @@ impl TelemetryConfigBuilder {
 
     /// OTLPエンドポイントを設定
     pub fn otlp_endpoint(mut self, endpoint: impl Into<String>) -> Self {
-        let endpoint = endpoint.into();
-        self.config.otlp_endpoint = endpoint.clone();
-        self.config.otel_endpoint = endpoint; // 後方互換性のため
+        self.config.otlp_endpoint = endpoint.into();
         self
     }
 

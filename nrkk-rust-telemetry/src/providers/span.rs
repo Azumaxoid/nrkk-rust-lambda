@@ -6,9 +6,11 @@ use opentelemetry::{
     trace::{TraceContextExt, TracerProvider as _},
     KeyValue,
 };
+use opentelemetry_appender_tracing::layer::OpenTelemetryTracingBridge;
 use opentelemetry_otlp::WithExportConfig;
 use opentelemetry_sdk::{
     trace::{RandomIdGenerator, Sampler, SdkTracerProvider},
+    logs::SdkLoggerProvider,
     Resource,
 };
 use tracing::Span;
@@ -356,6 +358,56 @@ impl StandardSpanProvider {
             .with_sampler(Sampler::AlwaysOn)
             .build())
     }
+
+    /// LoggerProviderを作成するヘルパーメソッド
+    fn create_logger_provider(&self) -> Result<SdkLoggerProvider, TelemetryError> {
+        let resource = Resource::builder()
+            .with_attributes([
+                KeyValue::new("service.name", self.config.service_name.clone()),
+                KeyValue::new("service.version", self.config.service_version.clone()),
+                KeyValue::new("deployment.environment", self.config.environment.clone()),
+            ])
+            .build();
+
+        // エクスポーターのビルド（LogExporter）
+        let exporter = match self.config.otlp_protocol {
+            OtlpProtocol::Grpc => {
+                opentelemetry_otlp::LogExporter::builder()
+                    .with_tonic()
+                    .with_endpoint(&self.config.otlp_endpoint)
+                    .with_timeout(self.config.export_timeout)
+                    .build()
+                    .map_err(|e| TelemetryError::initialization_error_with_source(
+                        "Failed to create gRPC OTLP log exporter",
+                        Box::new(e)
+                    ))?
+            }
+            OtlpProtocol::HttpProtobuf => {
+                opentelemetry_otlp::LogExporter::builder()
+                    .with_http()
+                    .with_endpoint(&self.config.otlp_endpoint) // 必要に応じて /v1/logs を付与
+                    .with_timeout(self.config.export_timeout)
+                    .build()
+                    .map_err(|e| TelemetryError::initialization_error_with_source(
+                        "Failed to create HTTP OTLP log exporter",
+                        Box::new(e)
+                    ))?
+            }
+            OtlpProtocol::HttpJson => {
+                return Err(TelemetryError::configuration_error(
+                    "otlp_protocol",
+                    "HTTP/JSON protocol is not supported for logging"
+                ));
+            }
+        };
+
+        let logger_provider = SdkLoggerProvider::builder()
+            .with_resource(resource)
+            .with_simple_exporter(exporter)  // バッチではなくシンプルエクスポーター
+            .build();
+
+        Ok(logger_provider)
+    }
 }
 
 #[async_trait]
@@ -371,7 +423,17 @@ impl SpanProvider for StandardSpanProvider {
             let mut provider_guard = self.tracer_provider.lock().unwrap();
             *provider_guard = Some(tracer_provider.clone());
         }
+
+        // ▼ 1. LoggerProviderを作成
+        let logger_provider = self.create_logger_provider()?;
         
+        // グローバルトレーサープロバイダーを設定
+        global::set_tracer_provider(tracer_provider.clone());
+        
+        // ▼ 2. ログ用のブリッジを作成 (これが otlp_log_layer の正体です)
+        // これにより、tracing::info! 等が OTel Logs に変換されます
+        let otlp_log_layer = OpenTelemetryTracingBridge::new(&logger_provider);
+
         // tracing-opentelemetryレイヤーを設定
         let telemetry_layer = tracing_opentelemetry::layer()
             .with_tracer(tracer_provider.tracer("nrkk-rust-telemetry"));
@@ -379,9 +441,10 @@ impl SpanProvider for StandardSpanProvider {
         // 環境変数からログレベルを取得、デフォルトはwarn（OpenTelemetry SDKのDEBUGログを抑制）
         let env_filter = std::env::var("RUST_LOG")
             .unwrap_or_else(|_| "error,nrkk_rust_lambda=info,opentelemetry_sdk=error,opentelemetry=error,opentelemetry_otlp=error".to_string());
-        
+
         let subscriber = tracing_subscriber::registry()
             .with(telemetry_layer)
+            .with(otlp_log_layer)
             .with(tracing_subscriber::fmt::layer())
             .with(tracing_subscriber::EnvFilter::new(env_filter));
         
@@ -401,7 +464,7 @@ impl SpanProvider for StandardSpanProvider {
         tracing::info!("✅ Standard span provider initialized");
         Ok(())
     }
-    
+
     async fn shutdown(&self) -> Result<(), TelemetryError> {
         // 強制フラッシュしてからシャットダウン
         self.force_flush().await?;
@@ -727,6 +790,81 @@ impl LambdaSpanProvider {
         tracing::info!("✅ LambdaSpanProvider: TracerProvider created with batch exporter (force_flush compatible)");
         Ok(tracer_provider)
     }
+
+    /// LoggerProviderを作成するヘルパーメソッド（Lambda環境用）
+    fn create_logger_provider(&self) -> Result<SdkLoggerProvider, TelemetryError> {
+        let resource = Resource::builder()
+            .with_attributes([
+                KeyValue::new("service.name", self.config.service_name.clone()),
+                KeyValue::new("service.version", self.config.service_version.clone()),
+                KeyValue::new("deployment.environment", self.config.environment.clone()),
+                KeyValue::new("faas.name", 
+                    std::env::var("AWS_LAMBDA_FUNCTION_NAME")
+                        .unwrap_or_else(|_| "unknown".to_string())
+                ),
+                KeyValue::new("faas.version", 
+                    std::env::var("AWS_LAMBDA_FUNCTION_VERSION")
+                        .unwrap_or_else(|_| "$LATEST".to_string())
+                ),
+                KeyValue::new("cloud.provider", "aws"),
+                KeyValue::new("cloud.platform", "aws_lambda"),
+            ])
+            .build();
+
+        // エクスポーターのビルド（LogExporter）
+        let exporter = match self.config.otlp_protocol {
+            OtlpProtocol::Grpc => {
+                opentelemetry_otlp::LogExporter::builder()
+                    .with_tonic()
+                    .with_endpoint(&self.config.otlp_endpoint)
+                    .with_timeout(self.config.export_timeout)
+                    .build()
+                    .map_err(|e| TelemetryError::initialization_error_with_source(
+                        "Failed to create gRPC OTLP log exporter for Lambda",
+                        Box::new(e)
+                    ))?
+            }
+            OtlpProtocol::HttpProtobuf => {
+                let mut endpoint = self.config.otlp_endpoint.clone();
+                
+                // Lambda環境の場合、適切なパスを追加
+                if std::env::var("AWS_LAMBDA_FUNCTION_NAME").is_ok() && endpoint == "http://localhost:4318" {
+                    endpoint = "http://localhost:4318/v1/logs".to_string();
+                    tracing::info!("🔧 Lambda environment: Using logs endpoint with path: {}", endpoint);
+                } else if !endpoint.ends_with("/v1/logs") && !endpoint.contains("/v1/logs") {
+                    if endpoint.ends_with("/") {
+                        endpoint.push_str("v1/logs");
+                    } else {
+                        endpoint.push_str("/v1/logs");
+                    }
+                }
+                
+                opentelemetry_otlp::LogExporter::builder()
+                    .with_http()
+                    .with_endpoint(&endpoint)
+                    .with_timeout(self.config.export_timeout)
+                    .build()
+                    .map_err(|e| TelemetryError::initialization_error_with_source(
+                        "Failed to create HTTP OTLP log exporter for Lambda",
+                        Box::new(e)
+                    ))?
+            }
+            OtlpProtocol::HttpJson => {
+                return Err(TelemetryError::configuration_error(
+                    "otlp_protocol",
+                    "HTTP/JSON protocol is not supported for logging"
+                ));
+            }
+        };
+
+        // Lambda環境では即座エクスポート（バッチではなくシンプルエクスポーター）
+        let logger_provider = SdkLoggerProvider::builder()
+            .with_resource(resource)
+            .with_simple_exporter(exporter)  // バッチではなくシンプルエクスポーター
+            .build();
+
+        Ok(logger_provider)
+    }
 }
 
 #[async_trait]
@@ -749,6 +887,13 @@ impl SpanProvider for LambdaSpanProvider {
             *provider_guard = Some(tracer_provider.clone());
         }
         
+        // ▼ 1. LoggerProviderを作成（Lambda環境用）
+        let logger_provider = self.create_logger_provider()?;
+        
+        // ▼ 2. ログ用のブリッジを作成 (これが otlp_log_layer の正体です)
+        // これにより、tracing::info! 等が OTel Logs に変換されます
+        let otlp_log_layer = OpenTelemetryTracingBridge::new(&logger_provider);
+        
         // tracing-opentelemetryレイヤーを設定
         let telemetry_layer = tracing_opentelemetry::layer()
             .with_tracer(tracer_provider.tracer("nrkk-rust-telemetry-lambda"));
@@ -759,6 +904,7 @@ impl SpanProvider for LambdaSpanProvider {
         
         let subscriber = tracing_subscriber::registry()
             .with(telemetry_layer)
+            .with(otlp_log_layer)
             .with(tracing_subscriber::fmt::layer())
             .with(tracing_subscriber::EnvFilter::new(env_filter));
         
@@ -775,7 +921,7 @@ impl SpanProvider for LambdaSpanProvider {
                 Box::new(e)
             ))?;
         
-        tracing::info!("✅ Lambda span provider initialized with debug logging");
+        tracing::info!("✅ Lambda span provider initialized with logs via simple exporter");
         Ok(())
     }
     

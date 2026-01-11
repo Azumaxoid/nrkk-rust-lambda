@@ -102,6 +102,10 @@ impl LoggingProvider for MockLoggingProvider {
         Ok(())
     }
     
+    async fn force_flush(&self) -> Result<(), TelemetryError> {
+        Ok(())
+    }
+    
     fn log_info(&self, _message: &str) {
         // モック実装
     }
