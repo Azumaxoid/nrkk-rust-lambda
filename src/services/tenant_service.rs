@@ -12,7 +12,6 @@ impl TenantService {
         fields(
             tenant.id = %tenant_id,
             validation.result = tracing::field::Empty,
-            span.kind = "server"
         )
     )]
     pub fn validate_tenant(tenant_id: &str) -> Result<(), AppError> {

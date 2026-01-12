@@ -12,7 +12,6 @@ impl NotificationService {
             tenant.id = %tenant_id,
             notification.type = "general",
             notification.sent = tracing::field::Empty,
-            span.kind = "server"
         )
     )]
     pub fn send_notification(user_id: &str, tenant_id: &str, message: &str) {
@@ -28,7 +27,6 @@ impl NotificationService {
             tenant.id = %tenant_id,
             notification.type = "error",
             notification.sent = tracing::field::Empty,
-            span.kind = "server"
         )
     )]
     pub fn send_error_notification(tenant_id: &str, error_message: &str) {
@@ -46,7 +44,6 @@ impl NotificationService {
             action = %action,
             notification.type = "success",
             notification.sent = tracing::field::Empty,
-            span.kind = "server"
         )
     )]
     pub fn send_success_notification(user_id: &str, tenant_id: &str, action: &str) {

@@ -16,7 +16,6 @@ impl ValidationService {
             action = %request.action,
             validation.result = tracing::field::Empty,
             validation.error_type = tracing::field::Empty,
-            span.kind = "server"
         )
     )]
     pub fn validate_request(request: &Request) -> Result<(), AppError> {

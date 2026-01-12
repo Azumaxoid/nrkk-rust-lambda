@@ -10,6 +10,7 @@ use std::future::Future;
 use std::pin::Pin;
 use std::task::{Context, Poll};
 use tower::Service;
+use nrkk_rust_lambda::telemetry_delegator;
 
 /// ハンドラー関数の型定義
 pub type HandlerFn = fn(LambdaEvent<ApiGatewayRequest>) -> Pin<Box<dyn Future<Output = Result<ApiGatewayResponse, Error>> + Send>>;
@@ -70,11 +71,14 @@ where
             // HTTPリクエスト情報からスパン名とトランザクション名を生成
             let span_name = format!("{} {}", req.payload.http_method, req.payload.path);
             let transaction_name = format!("WebTransaction/server/{} {}", req.payload.http_method, req.payload.path);
-            
+            let service_name = std::env::var("AWS_LAMBDA_FUNCTION_NAME")
+        .unwrap_or_else(|_| "nrkk-rust-lambda".to_string());
+
             // 現在のスパンコンテキストを無効化して新しいルートスパンを作成
             // 大きなオブジェクト（req全体）はスキップし、必要な値のみを記録
-            let root_span = tracing::info_span!(
+            let root_span = tracing::span!(
                 parent: Span::none(),  // 親スパンを明示的にnoneに設定
+                tracing::Level::INFO,  // DEBUGレベルに変更してログ出力を抑制
                 "lambda_invocation",
                 otel.kind = "server",
                 otel.name = %span_name,
@@ -85,7 +89,7 @@ where
                 faas.id = %req.context.invoked_function_arn,
                 cloud.account.id = %req.context.invoked_function_arn.split(':').nth(4).unwrap_or("unknown"),
                 cloud.region = %std::env::var("AWS_REGION").unwrap_or_else(|_| "unknown".to_string()),
-                service.name = "nrkk-rust-lambda",
+                service.name = %service_name,
                 service.version = env!("CARGO_PKG_VERSION"),
                 // 注意: req オブジェクト全体は意図的にスキップ（ログに出力されない）
             );
@@ -93,7 +97,21 @@ where
             async move {
                 info!("🎯 Custom ROOT span created for Lambda invocation (no parent)");
                 info!("📊 Span attributes: {} | {}", span_name, transaction_name);
-                fut.await
+                
+                // ハンドラーを実行
+                let result = fut.await;
+                
+                // root_spanを強制flush（telemetry_delegatorを使用）
+                info!("🚀 Force flushing root span before Lambda completion");
+                
+                if let Err(e) = telemetry_delegator::force_flush().await {
+                    log::warn!("⚠️ Failed to force flush telemetry: {}", e);
+                } else {
+                    info!("✅ Successfully force flushed telemetry");
+                }
+                
+                info!("🏁 Root span flush completed");
+                result
             }
             .instrument(root_span)
             .await

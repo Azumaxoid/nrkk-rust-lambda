@@ -901,12 +901,19 @@ impl SpanProvider for LambdaSpanProvider {
         // 環境変数からログレベルを取得、デフォルトはwarn（Lambda環境）
         let env_filter = std::env::var("RUST_LOG")
             .unwrap_or_else(|_| "warn".to_string());
-        
+
+        // OpenTelemetry用のフィルタ（spanとログを送信）
+        let otel_filter = tracing_subscriber::EnvFilter::new(env_filter.clone());
+
+            // stdio用のフィルタ（コンソール出力を制御）
+        let console_filter = std::env::var("RUST_LOG_CONSOLE")
+            .unwrap_or_else(|_| "warn".to_string()); // デフォルトでwarnレベル以上のみコンソール出力
+
         let subscriber = tracing_subscriber::registry()
-            .with(telemetry_layer)
-            .with(otlp_log_layer)
-            .with(tracing_subscriber::fmt::layer())
-            .with(tracing_subscriber::EnvFilter::new(env_filter));
+            .with(telemetry_layer.with_filter(otel_filter.clone()))
+            .with(otlp_log_layer.with_filter(otel_filter))
+            .with(tracing_subscriber::fmt::layer()
+            .with_filter(tracing_subscriber::EnvFilter::new(console_filter)));
         
         tracing::subscriber::set_global_default(subscriber)
             .map_err(|e| TelemetryError::initialization_error_with_source(

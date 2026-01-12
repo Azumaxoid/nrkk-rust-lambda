@@ -47,8 +47,8 @@ impl LambdaSpanGuard {
     
     /// 手動でフラッシュを実行
     pub async fn flush(&self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        // グローバルマネージャーを使用
-        if let Some(manager) = crate::manual_instrumentation::get_global_telemetry_manager() {
+        // グローバルマネージャーを使用してflush
+        if let Some(manager) = GLOBAL_RUST_TELEMETRY_MANAGER.get() {
             manager.force_flush().await.map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send + Sync>)
         } else {
             tracing::warn!("⚠️ Global TelemetryManager not available for flush");
@@ -155,6 +155,17 @@ impl TelemetryDelegator {
         }
     }
 
+    /// テレメトリを強制フラッシュ
+    pub async fn force_flush(&self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        tracing::info!("🚀 Force flushing telemetry data");
+        if let Some(manager) = GLOBAL_RUST_TELEMETRY_MANAGER.get() {
+            manager.force_flush().await.map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send + Sync>)
+        } else {
+            tracing::warn!("⚠️ nrkk-rust-telemetry manager not initialized");
+            Ok(())
+        }
+    }
+
     /// Lambda instrumentation を初期化
     /// 
     /// # 引数
@@ -251,6 +262,11 @@ pub fn record_user_info(user_id: &str, tenant_id: &str) {
 
 pub fn record_custom_metric(name: &str, value: f64) {
     global_delegator().record_custom_metric(name, value);
+}
+
+/// テレメトリを強制フラッシュ（グローバル関数）
+pub async fn force_flush() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    global_delegator().force_flush().await
 }
 
 /// Lambda instrumentation を初期化（グローバル関数）

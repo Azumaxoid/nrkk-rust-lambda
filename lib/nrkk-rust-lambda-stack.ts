@@ -26,7 +26,8 @@ export class NrkkRustLambdaStack extends cdk.Stack {
       ],
       environment: {
         // 基本設定
-        RUST_LOG: 'info,tracing::instrument=off',  // デバッグログを有効化
+        RUST_LOG: 'info,tracing::instrument=off, tracing::span=off',  // デバッグログを有効化
+        RUST_LOG_CONSOLE: 'warn', // Cloud watchにも詳細ログを出す場合こちらを変更
         NO_COLOR: '1',
         OTEL_LOG_LEVEL: 'error',
         // NRKK Lambda Mode（Lambda専用テレメトリーを有効化）

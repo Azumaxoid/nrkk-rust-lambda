@@ -1,5 +1,5 @@
 [workspace]
-members = [".", "nrkk-telemetry", "nrkk-telemetry-macros", "nrkk-rust-telemetry"]
+members = [".", "nrkk-rust-telemetry"]
 
 [package]
 name = "nrkk-rust-lambda"
@@ -41,10 +41,7 @@ async-trait = "0.1"
 futures = "0.3"
 
 # Telemetry crates (internal)
-nrkk-telemetry = { path = "./nrkk-telemetry" }
 nrkk-rust-telemetry = { path = "./nrkk-rust-telemetry" }
-nrkk-telemetry-macros = { path = "./nrkk-telemetry-macros", features = ["lambda"] }
-
 
 [dev-dependencies]
 tokio-test = "0.4"
@@ -60,10 +57,6 @@ path = "src/bin/server.rs"
 [[example]]
 name = "telemetry_manager_example"
 path = "examples/telemetry_manager_example.rs"
-
-[[example]]
-name = "telemetry_macros_example"
-path = "examples/telemetry_macros_example.rs"
 
 [[example]]
 name = "nrkk_rust_telemetry_example"

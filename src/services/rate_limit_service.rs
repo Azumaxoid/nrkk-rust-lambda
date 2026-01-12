@@ -13,7 +13,6 @@ impl RateLimitService {
             tenant.id = %tenant_id,
             rate_limit.result = tracing::field::Empty,
             rate_limit.remaining = tracing::field::Empty,
-            span.kind = "server"
         )
     )]
     pub fn check_rate_limit(user_id: &str, tenant_id: &str) -> Result<(), AppError> {
@@ -40,7 +39,6 @@ impl RateLimitService {
         fields(
             user.id = %user_id,
             rate_limit.remaining = tracing::field::Empty,
-            span.kind = "server"
         )
     )]
     pub fn get_remaining_requests(user_id: &str) -> u32 {

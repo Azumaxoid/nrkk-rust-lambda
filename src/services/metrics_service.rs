@@ -11,7 +11,6 @@ impl MetricsService {
             metric.name = %metric_name,
             metric.value = %value,
             tenant.id = %tenant_id,
-            span.kind = "server"
         )
     )]
     pub fn record_metric(metric_name: &str, value: f64, tenant_id: &str) {
@@ -26,7 +25,6 @@ impl MetricsService {
             tenant.id = %tenant_id,
             user.id = %user_id,
             metric.type = "request_count",
-            span.kind = "server"
         )
     )]
     pub fn increment_request_count(tenant_id: &str, user_id: &str) {
@@ -41,7 +39,6 @@ impl MetricsService {
             tenant.id = %tenant_id,
             error.type = %error_type,
             metric.type = "error_count",
-            span.kind = "server"
         )
     )]
     pub fn increment_error_count(tenant_id: &str, error_type: &str) {
@@ -56,7 +53,6 @@ impl MetricsService {
             tenant.id = %tenant_id,
             duration_ms = %duration_ms,
             metric.type = "response_time",
-            span.kind = "server"
         )
     )]
     pub fn record_response_time(tenant_id: &str, duration_ms: f64) {

@@ -13,7 +13,6 @@ impl AuditService {
             tenant.id = %request.tenant_id,
             action = %request.action,
             audit.logged = tracing::field::Empty,
-            span.kind = "server"
         )
     )]
     pub fn log_request(request: &Request) {
@@ -34,7 +33,6 @@ impl AuditService {
             user.id = %user_id,
             tenant.id = %tenant_id,
             audit.count = tracing::field::Empty,
-            span.kind = "server"
         )
     )]
     pub fn get_audit_logs(user_id: &str, tenant_id: &str) -> Vec<String> {

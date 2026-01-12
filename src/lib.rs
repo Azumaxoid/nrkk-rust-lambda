@@ -3,7 +3,6 @@ pub mod services;
 pub mod errors;
 pub mod utils;
 pub mod telemetry_delegator;
-pub mod manual_instrumentation;
 pub mod processes;
 
 use models::{Request, Response};
@@ -86,11 +85,11 @@ pub async fn init_lambda_telemetry() -> Result<(), Box<dyn std::error::Error + S
     if let Err(_) = GLOBAL_TELEMETRY_MANAGER.set(manager_arc.clone()) {
         tracing::warn!("⚠️ Global TelemetryManager already set, continuing with existing instance");
     }
-    
+        
     // 手動計装用のグローバルマネージャーも設定
-    if let Err(_) = crate::manual_instrumentation::set_global_telemetry_manager(manager_arc.clone()) {
-        tracing::warn!("⚠️ Manual instrumentation global TelemetryManager already set");
-    }
+    //if let Err(_) = crate::manual_instrumentation::set_global_telemetry_manager(manager_arc.clone()) {
+    //    tracing::warn!("⚠️ Manual instrumentation global TelemetryManager already set");
+    //}
     
     // telemetry_delegatorのグローバルマネージャーも設定
     if let Err(_) = crate::telemetry_delegator::set_global_rust_telemetry_manager(manager_arc.clone()) {
