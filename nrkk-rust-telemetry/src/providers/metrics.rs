@@ -150,7 +150,7 @@ impl MetricsProvider for StandardMetricsProvider {
             service_name = %self.config.service_name,
             otlp_endpoint = %self.config.otlp_endpoint,
             protocol = ?self.config.otlp_protocol,
-            temporality = "delta",
+            temporality = "delta (default in 0.31.0)",
             export_interval_ms = self.config.batch_timeout.as_millis(),
             "📊 StandardMetricsProvider initialized with OTLP exporter (OpenTelemetry 0.31.0)"
         );
@@ -165,21 +165,21 @@ impl MetricsProvider for StandardMetricsProvider {
     }
     
     async fn force_flush(&self) -> Result<(), TelemetryError> {
-        tracing::debug!("📊 StandardMetricsProvider: Starting flush to OTLP collector");
+        eprintln!("📊 StandardMetricsProvider: Starting flush to OTLP collector");
         
         // 保存されたメータープロバイダーを直接フラッシュ
         if let Some(provider) = self.meter_provider.lock().unwrap().as_ref() {
-            tracing::debug!("📊 StandardMetricsProvider: Flushing metrics via SdkMeterProvider");
+            eprintln!("📊 StandardMetricsProvider: Flushing metrics via SdkMeterProvider");
             if let Err(e) = provider.force_flush() {
-                tracing::error!("❌ Failed to force flush Standard meter provider: {}", e);
+                eprintln!("❌ Failed to force flush Standard meter provider: {}", e);
                 return Err(TelemetryError::export_error(
                     "standard_metrics_flush", 
                     format!("Failed to flush: {}", e)
                 ));
             }
-            tracing::debug!("✅ StandardMetricsProvider: Metrics successfully flushed to OTLP collector");
+            eprintln!("✅ StandardMetricsProvider: Metrics successfully flushed to OTLP collector");
         } else {
-            tracing::warn!("⚠️ StandardMetricsProvider: Skipping flush - provider not initialized");
+            eprintln!("⚠️ StandardMetricsProvider: Skipping flush - provider not initialized");
         }
         
         Ok(())
@@ -230,7 +230,7 @@ impl MetricsProvider for StandardMetricsProvider {
             method = method,
             status_code = status_code,
             duration_ms = duration_ms,
-            temporality = "delta",
+            temporality = "delta (default in 0.31.0)",
             "📊 Recording request metrics (OpenTelemetry 0.31.0) - CALLED!"
         );
     }
@@ -269,7 +269,7 @@ impl MetricsProvider for StandardMetricsProvider {
             name = name,
             value = value,
             attributes_count = custom_attributes.len(),
-            temporality = "delta",
+            temporality = "delta (default in 0.31.0)",
             "📊 Recording custom metric (OpenTelemetry 0.31.0)"
         );
     }
@@ -298,7 +298,7 @@ impl MetricsProvider for StandardMetricsProvider {
         tracing::debug!(
             method = method,
             increment = increment,
-            temporality = "delta",
+            temporality = "delta (default in 0.31.0)",
             "📊 Recording active requests (OpenTelemetry 0.31.0)"
         );
     }
@@ -340,7 +340,7 @@ impl MetricsProvider for StandardMetricsProvider {
             method = method,
             request_size = request_size,
             response_size = response_size,
-            temporality = "delta",
+            temporality = "delta (default in 0.31.0)",
             "📊 Recording body sizes (OpenTelemetry 0.31.0)"
         );
     }
@@ -437,7 +437,7 @@ impl MetricsProvider for LambdaMetricsProvider {
             service_name = %self.config.service_name,
             otlp_endpoint = %self.config.otlp_endpoint,
             protocol = ?self.config.otlp_protocol,
-            temporality = "delta",
+            temporality = "delta (default in 0.31.0)",
             flush_strategy = "immediate",
             flush_interval_ms = 100,
             "📊 LambdaMetricsProvider initialized with immediate flush OTLP exporter (OpenTelemetry 0.31.0)"
@@ -517,8 +517,7 @@ impl MetricsProvider for LambdaMetricsProvider {
             method = method,
             status_code = status_code,
             duration_ms = duration_ms,
-            faas_execution = "lambda",
-            temporality = "delta",
+            temporality = "delta (default in 0.31.0)",
             "📊 Recording request metrics (Lambda - OpenTelemetry 0.31.0)"
         );
     }
@@ -539,7 +538,7 @@ impl MetricsProvider for LambdaMetricsProvider {
             value = value,
             attributes_count = attributes.len(),
             faas_execution = "lambda",
-            temporality = "delta",
+            temporality = "delta (default in 0.31.0)",
             "📊 Recording custom metric (Lambda - OpenTelemetry 0.31.0)"
         );
     }
@@ -558,7 +557,7 @@ impl MetricsProvider for LambdaMetricsProvider {
             method = method,
             increment = increment,
             faas_execution = "lambda",
-            temporality = "delta",
+            temporality = "delta (default in 0.31.0)",
             "📊 Recording active requests (Lambda - OpenTelemetry 0.31.0)"
         );
     }
@@ -580,7 +579,7 @@ impl MetricsProvider for LambdaMetricsProvider {
             request_size = request_size,
             response_size = response_size,
             faas_execution = "lambda",
-            temporality = "delta",
+            temporality = "delta (default in 0.31.0)",
             "📊 Recording body sizes (Lambda - OpenTelemetry 0.31.0)"
         );
     }

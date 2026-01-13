@@ -100,6 +100,25 @@ impl TelemetryDelegator {
         })
     }
 
+    /// テレメトリを非同期で初期化
+    pub async fn init_telemetry_async(&self, service_name: &str) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        tracing::info!("🚀 Initializing telemetry async (nrkk-rust-telemetry)");
+        // nrkk-rust-telemetryを直接使用
+        std::env::set_var("OTEL_SERVICE_NAME", service_name);
+        
+        let config = nrkk_rust_telemetry::TelemetryConfig::from_env()?;
+        let manager = nrkk_rust_telemetry::TelemetryManager::new(config);
+        manager.init().await?;
+        
+        // グローバルに保存
+        let manager_arc = Arc::new(manager);
+        if let Err(_) = GLOBAL_RUST_TELEMETRY_MANAGER.set(manager_arc) {
+            tracing::warn!("⚠️ Global rust telemetry manager already set");
+        }
+        
+        Ok(())
+    }
+
     /// テレメトリをシャットダウン
     pub async fn shutdown_telemetry(&self) {
         tracing::info!("🔄 Shutting down telemetry");
@@ -238,6 +257,10 @@ pub fn global_delegator() -> &'static TelemetryDelegator {
 // 便利関数 - グローバルdelegatorを使用
 pub fn init_telemetry(service_name: &str) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     global_delegator().init_telemetry(service_name)
+}
+
+pub async fn init_telemetry_async(service_name: &str) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    global_delegator().init_telemetry_async(service_name).await
 }
 
 pub async fn shutdown_telemetry() {

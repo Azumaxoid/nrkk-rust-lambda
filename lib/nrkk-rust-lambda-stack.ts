@@ -9,7 +9,7 @@ export class NrkkRustLambdaStack extends cdk.Stack {
     super(scope, id, props);
 
     // Lambda関数の作成（ARM64アーキテクチャ）
-    const rustLambda = new lambda.Function(this, 'NrkkRustLambda', {
+    const rustLambda = new lambda.Function(this, 'NrkkRustSampleService', {
       runtime: lambda.Runtime.PROVIDED_AL2,
       handler: 'bootstrap',
       architecture: lambda.Architecture.ARM_64,
@@ -26,7 +26,7 @@ export class NrkkRustLambdaStack extends cdk.Stack {
       ],
       environment: {
         // 基本設定
-        RUST_LOG: 'info,tracing::instrument=off, tracing::span=off',  // デバッグログを有効化
+        RUST_LOG: 'info,tracing::instrument=off',  // デバッグログを有効化
         RUST_LOG_CONSOLE: 'warn', // Cloud watchにも詳細ログを出す場合こちらを変更
         NO_COLOR: '1',
         OTEL_LOG_LEVEL: 'error',

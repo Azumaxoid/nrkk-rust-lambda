@@ -1,36 +1,28 @@
 use axum::{
-    extract::State,
-    response::Json,
+    extract::Json,
+    response::Json as ResponseJson,
     routing::{get, post},
     Router,
 };
 use nrkk_rust_lambda::models::Request;
-use nrkk_rust_telemetry::{TelemetryManager, TelemetryConfig};
+use nrkk_rust_lambda::telemetry_delegator::{init_telemetry_async, global_delegator};
 use serde_json::{json, Value};
 use tokio::net::TcpListener;
 use tower_http::cors::CorsLayer;
 use log::{info, error, warn};
 use tracing::instrument;
-use std::sync::Arc;
 
 #[tokio::main]
 async fn main() {
-    // nrkk-rust-telemetryを初期化
-    let config = TelemetryConfig::builder()
-        .service_name("nrkk-rust-lambda-server")
-        .service_version("0.1.0")
-        .environment("development")
-        .otlp_endpoint("http://localhost:4317")
-        .build()
-        .expect("Failed to build telemetry config");
-
-    let telemetry_manager = Arc::new(TelemetryManager::new(config));
+    // デバッグ用の初期ログ
+    eprintln!("🔍 Starting server initialization with TelemetryDelegator...");
     
-    if let Err(e) = telemetry_manager.init().await {
-        eprintln!("Failed to initialize nrkk-rust-telemetry: {}", e);
+    // TelemetryDelegatorを使用してテレメトリを非同期で初期化
+    if let Err(e) = init_telemetry_async("nrkk-rust-lambda-server").await {
+        eprintln!("Failed to initialize telemetry via delegator: {}", e);
         eprintln!("Falling back to basic logging...");
         
-        // フォールバック: 基本的なログ設定（テレメトリ初期化が失敗した場合のみ）
+        // フォールバック: 基本的なログ設定
         if std::env::var("RUST_LOG").is_err() {
             std::env::set_var("RUST_LOG", "info");
         }
@@ -39,13 +31,13 @@ async fn main() {
             .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
             .try_init();
     } else {
-        // テレメトリ初期化が成功した場合、subscriberは既に設定済み
-        // フォールバック処理は不要
+        eprintln!("✅ TelemetryDelegator initialized successfully");
     }
+    
+    eprintln!("🚀 Starting HTTP server with TelemetryDelegator...");
+    info!("🚀 Starting HTTP server with TelemetryDelegator...");
 
-    info!("🚀 Starting HTTP server with nrkk-rust-telemetry...");
-
-    // ルーターを構築（テレメトリマネージャーを状態として渡す）
+    // ルーターを構築（TelemetryDelegatorは状態として渡す必要なし）
     let app = Router::new()
         .route("/", post(handle_request))
         .route("/users", post(handle_users_request))
@@ -54,8 +46,7 @@ async fn main() {
         .route("/notifications", post(handle_notifications_request))
         .route("/admin", post(handle_admin_request))
         .route("/health", get(health_check))
-        .layer(CorsLayer::permissive())
-        .with_state(telemetry_manager.clone());
+        .layer(CorsLayer::permissive());
 
     // サーバーを起動（ポートが使用中の場合は別のポートを試す）
     let mut port = 3000;
@@ -87,12 +78,34 @@ async fn main() {
     info!("   POST /admin         - Process admin request");
     info!("   GET  /health        - Health check");
 
+    // サーバー初期化完了メトリクスを送信
+    eprintln!("📊 Sending server initialization metrics to OTLP collector...");
+    global_delegator().record_custom_metric("server.initialization.completed", 1.0);
+    global_delegator().record_custom_metric("server.endpoints.count", 7.0);
+    global_delegator().record_custom_metric("server.port", port as f64);
+    
+    // 各エンドポイントの初期化メトリクス
+    let endpoints = vec![
+        ("/", "POST"),
+        ("/users", "POST"),
+        ("/orders", "POST"),
+        ("/analytics", "POST"),
+        ("/notifications", "POST"),
+        ("/admin", "POST"),
+        ("/health", "GET"),
+    ];
+    
+    for (path, method) in endpoints {
+        global_delegator().record_request_metrics(path, method, 0, 0.0); // 初期化メトリクス
+    }
+    
+    eprintln!("✅ Server initialization metrics sent successfully");
+    info!("🚀 Server is ready to accept requests!");
+
     let result = axum::serve(listener, app).await;
 
-    // シャットダウン時にnrkk-rust-telemetryをクリーンアップ
-    if let Err(e) = telemetry_manager.shutdown().await {
-        error!("Failed to shutdown telemetry: {}", e);
-    }
+    // シャットダウン時にTelemetryDelegatorをクリーンアップ
+    global_delegator().shutdown_telemetry().await;
 
     if let Err(e) = result {
         error!("❌ Server error: {}", e);
@@ -116,38 +129,37 @@ async fn main() {
 )]
 #[axum::debug_handler]
 async fn handle_request(
-    State(telemetry_manager): State<Arc<TelemetryManager>>,
     Json(request): Json<Request>
-) -> Json<Value> {
+) -> ResponseJson<Value> {
     let start_time = std::time::Instant::now();
 
     info!("📨 Handling general request for user: {}", request.user_id);
     
     // ユーザー・テナント情報を記録
-    telemetry_manager.record_user_info(&request.user_id, &request.tenant_id);
+    global_delegator().record_user_info(&request.user_id, &request.tenant_id);
     
     match nrkk_rust_lambda::processes::process_root_logic(&request).await {
         Ok(response) => {
             let duration_ms = start_time.elapsed().as_millis() as f64;
             
             // メトリクスを記録
-            telemetry_manager.record_request_metrics("/", "POST", 200, duration_ms);
+            global_delegator().record_request_metrics("/", "POST", 200, duration_ms);
             
             info!("✅ Request completed successfully");
-            Json(json!({
+            ResponseJson(json!({
                 "status": "success",
                 "response": response
             }))
         }
         Err(e) => {
             let duration_ms = start_time.elapsed().as_millis() as f64;
-            telemetry_manager.record_error_in_span(e.as_ref());
+            global_delegator().record_error_in_span(e.as_ref());
             
             // エラーメトリクスを記録
-            telemetry_manager.record_request_metrics("/", "POST", 500, duration_ms);
+            global_delegator().record_request_metrics("/", "POST", 500, duration_ms);
             
             error!("❌ Request failed: {}", e);
-            Json(json!({
+            ResponseJson(json!({
                 "status": "error",
                 "error": e.to_string()
             }))
@@ -170,38 +182,37 @@ async fn handle_request(
 )]
 #[axum::debug_handler]
 async fn handle_users_request(
-    State(telemetry_manager): State<Arc<TelemetryManager>>,
     Json(request): Json<Request>
-) -> Json<Value> {
+) -> ResponseJson<Value> {
     let start_time = std::time::Instant::now();
     
     info!("👤 Handling users request for user: {}", request.user_id);
     
     // ユーザー・テナント情報を記録
-    telemetry_manager.record_user_info(&request.user_id, &request.tenant_id);
+    global_delegator().record_user_info(&request.user_id, &request.tenant_id);
     
     match nrkk_rust_lambda::processes::process_users_logic(&request).await {
         Ok(response) => {
             let duration_ms = start_time.elapsed().as_millis() as f64;
             
             // メトリクスを記録
-            telemetry_manager.record_request_metrics("/users", "POST", 200, duration_ms);
+            global_delegator().record_request_metrics("/users", "POST", 200, duration_ms);
             
             info!("✅ Users request completed successfully");
-            Json(json!({
+            ResponseJson(json!({
                 "status": "success",
                 "response": response
             }))
         }
         Err(e) => {
             let duration_ms = start_time.elapsed().as_millis() as f64;
-            telemetry_manager.record_error_in_span(e.as_ref());
+            global_delegator().record_error_in_span(e.as_ref());
             
             // エラーメトリクスを記録
-            telemetry_manager.record_request_metrics("/users", "POST", 500, duration_ms);
+            global_delegator().record_request_metrics("/users", "POST", 500, duration_ms);
             
             error!("❌ Users request failed: {}", e);
-            Json(json!({
+            ResponseJson(json!({
                 "status": "error",
                 "error": e.to_string()
             }))
@@ -220,43 +231,43 @@ async fn handle_users_request(
         action = %request.action,
         http.response.status_code = tracing::field::Empty,
         result = tracing::field::Empty,
-        transaction.name = tracing::field::Empty
+        transaction.name = tracing::field::Empty,
+        otel.kind = "server"
     )
 )]
 #[axum::debug_handler]
 async fn handle_orders_request(
-    State(telemetry_manager): State<Arc<TelemetryManager>>,
     Json(request): Json<Request>
-) -> Json<Value> {
+) -> ResponseJson<Value> {
     let start_time = std::time::Instant::now();
     
     info!("🛒 Handling orders request for user: {}", request.user_id);
     
     // ユーザー・テナント情報を記録
-    telemetry_manager.record_user_info(&request.user_id, &request.tenant_id);
+    global_delegator().record_user_info(&request.user_id, &request.tenant_id);
     
     match nrkk_rust_lambda::processes::process_orders_logic(&request).await {
         Ok(response) => {
             let duration_ms = start_time.elapsed().as_millis() as f64;
             
             // メトリクスを記録
-            telemetry_manager.record_request_metrics("/orders", "POST", 200, duration_ms);
+            global_delegator().record_request_metrics("/orders", "POST", 200, duration_ms);
             
             info!("✅ Orders request completed successfully");
-            Json(json!({
+            ResponseJson(json!({
                 "status": "success",
                 "response": response
             }))
         }
         Err(e) => {
             let duration_ms = start_time.elapsed().as_millis() as f64;
-            telemetry_manager.record_error_in_span(e.as_ref());
+            global_delegator().record_error_in_span(e.as_ref());
             
             // エラーメトリクスを記録
-            telemetry_manager.record_request_metrics("/orders", "POST", 500, duration_ms);
+            global_delegator().record_request_metrics("/orders", "POST", 500, duration_ms);
             
             error!("❌ Orders request failed: {}", e);
-            Json(json!({
+            ResponseJson(json!({
                 "status": "error",
                 "error": e.to_string()
             }))
@@ -275,20 +286,20 @@ async fn handle_orders_request(
         action = %request.action,
         http.response.status_code = tracing::field::Empty,
         result = tracing::field::Empty,
-        transaction.name = tracing::field::Empty
+        transaction.name = tracing::field::Empty,
+        otel.kind = "server"
     )
 )]
 #[axum::debug_handler]
 async fn handle_analytics_request(
-    State(telemetry_manager): State<Arc<TelemetryManager>>,
     Json(request): Json<Request>
-) -> Json<Value> {
+) -> ResponseJson<Value> {
     let start_time = std::time::Instant::now();
     
     info!("📊 Handling analytics request for user: {}", request.user_id);
     
     // ユーザー・テナント情報を記録
-    telemetry_manager.record_user_info(&request.user_id, &request.tenant_id);
+    global_delegator().record_user_info(&request.user_id, &request.tenant_id);
     
     match nrkk_rust_lambda::processes::process_analytics_logic(&request).await {
         Ok(response) => {
@@ -297,10 +308,10 @@ async fn handle_analytics_request(
             tracing::Span::current().record("result", "success");
             
             // メトリクスを記録
-            telemetry_manager.record_request_metrics("/analytics", "POST", 200, duration_ms);
+            global_delegator().record_request_metrics("/analytics", "POST", 200, duration_ms);
             
             info!("✅ Analytics request completed successfully");
-            Json(json!({
+            ResponseJson(json!({
                 "status": "success",
                 "response": response
             }))
@@ -309,13 +320,13 @@ async fn handle_analytics_request(
             let duration_ms = start_time.elapsed().as_millis() as f64;
             tracing::Span::current().record("http.response.status_code", 500);
             tracing::Span::current().record("result", "error");
-            telemetry_manager.record_error_in_span(e.as_ref());
+            global_delegator().record_error_in_span(e.as_ref());
             
             // エラーメトリクスを記録
-            telemetry_manager.record_request_metrics("/analytics", "POST", 500, duration_ms);
+            global_delegator().record_request_metrics("/analytics", "POST", 500, duration_ms);
             
             error!("❌ Analytics request failed: {}", e);
-            Json(json!({
+            ResponseJson(json!({
                 "status": "error",
                 "error": e.to_string()
             }))
@@ -334,20 +345,20 @@ async fn handle_analytics_request(
         action = %request.action,
         http.response.status_code = tracing::field::Empty,
         result = tracing::field::Empty,
-        transaction.name = tracing::field::Empty
+        transaction.name = tracing::field::Empty,
+        otel.kind = "server"
     )
 )]
 #[axum::debug_handler]
 async fn handle_notifications_request(
-    State(telemetry_manager): State<Arc<TelemetryManager>>,
     Json(request): Json<Request>
-) -> Json<Value> {
+) -> ResponseJson<Value> {
     let start_time = std::time::Instant::now();
     
     info!("🔔 Handling notifications request for user: {}", request.user_id);
     
     // ユーザー・テナント情報を記録
-    telemetry_manager.record_user_info(&request.user_id, &request.tenant_id);
+    global_delegator().record_user_info(&request.user_id, &request.tenant_id);
     
     match nrkk_rust_lambda::processes::process_notifications_logic(&request).await {
         Ok(response) => {
@@ -356,10 +367,10 @@ async fn handle_notifications_request(
             tracing::Span::current().record("result", "success");
             
             // メトリクスを記録
-            telemetry_manager.record_request_metrics("/notifications", "POST", 200, duration_ms);
+            global_delegator().record_request_metrics("/notifications", "POST", 200, duration_ms);
             
             info!("✅ Notifications request completed successfully");
-            Json(json!({
+            ResponseJson(json!({
                 "status": "success",
                 "response": response
             }))
@@ -368,13 +379,13 @@ async fn handle_notifications_request(
             let duration_ms = start_time.elapsed().as_millis() as f64;
             tracing::Span::current().record("http.response.status_code", 500);
             tracing::Span::current().record("result", "error");
-            telemetry_manager.record_error_in_span(e.as_ref());
+            global_delegator().record_error_in_span(e.as_ref());
             
             // エラーメトリクスを記録
-            telemetry_manager.record_request_metrics("/notifications", "POST", 500, duration_ms);
+            global_delegator().record_request_metrics("/notifications", "POST", 500, duration_ms);
             
             error!("❌ Notifications request failed: {}", e);
-            Json(json!({
+            ResponseJson(json!({
                 "status": "error",
                 "error": e.to_string()
             }))
@@ -393,14 +404,14 @@ async fn handle_notifications_request(
         action = %request.action,
         http.response.status_code = tracing::field::Empty,
         result = tracing::field::Empty,
-        transaction.name = tracing::field::Empty
+        transaction.name = tracing::field::Empty,
+        otel.kind = "server"
     )
 )]
 #[axum::debug_handler]
 async fn handle_admin_request(
-    State(telemetry_manager): State<Arc<TelemetryManager>>,
     Json(request): Json<Request>
-) -> Json<Value> {
+) -> ResponseJson<Value> {
     let start_time = std::time::Instant::now();
     
     // transaction.nameを設定
@@ -409,7 +420,7 @@ async fn handle_admin_request(
     info!("🔐 Handling admin request for user: {}", request.user_id);
     
     // ユーザー・テナント情報を記録
-    telemetry_manager.record_user_info(&request.user_id, &request.tenant_id);
+    global_delegator().record_user_info(&request.user_id, &request.tenant_id);
     
     match nrkk_rust_lambda::processes::process_admin_logic(&request).await {
         Ok(response) => {
@@ -418,10 +429,10 @@ async fn handle_admin_request(
             tracing::Span::current().record("result", "success");
             
             // メトリクスを記録
-            telemetry_manager.record_request_metrics("/admin", "POST", 200, duration_ms);
+            global_delegator().record_request_metrics("/admin", "POST", 200, duration_ms);
             
             info!("✅ Admin request completed successfully");
-            Json(json!({
+            ResponseJson(json!({
                 "status": "success",
                 "response": response
             }))
@@ -430,13 +441,13 @@ async fn handle_admin_request(
             let duration_ms = start_time.elapsed().as_millis() as f64;
             tracing::Span::current().record("http.response.status_code", 500);
             tracing::Span::current().record("result", "error");
-            telemetry_manager.record_error_in_span(e.as_ref());
+            global_delegator().record_error_in_span(e.as_ref());
             
             // エラーメトリクスを記録
-            telemetry_manager.record_request_metrics("/admin", "POST", 500, duration_ms);
+            global_delegator().record_request_metrics("/admin", "POST", 500, duration_ms);
             
             error!("❌ Admin request failed: {}", e);
-            Json(json!({
+            ResponseJson(json!({
                 "status": "error",
                 "error": e.to_string()
             }))
@@ -444,31 +455,29 @@ async fn handle_admin_request(
     }
 }
 
+
 #[instrument(
     skip_all,
     name = "GET /health",
     fields(
-        span.kind = "server",
         http.request.method = "GET",
         http.route = "/health",
         http.response.status_code = 200,
-        result = "success"
+        result = "success",
+        otel.kind = "server"
     )
 )]
-async fn health_check(
-    State(telemetry_manager): State<Arc<TelemetryManager>>,
-) -> Json<Value> {
-    let start_time = std::time::Instant::now();
+async fn health_check() -> ResponseJson<Value> {
+    eprintln!("🔍 Health check called");
     info!("❤️ Health check requested");
     
-    let response = json!({
+    // 軽量なヘルスチェック - テレメトリ処理を最小限に
+    let response = ResponseJson(json!({
         "status": "healthy",
-        "service": "nrkk-rust-lambda",
-        "timestamp": chrono::Utc::now().to_rfc3339()
-    });
+        "service": "nrkk-rust-lambda"
+    }));
     
-    let duration_ms = start_time.elapsed().as_millis() as f64;
-    telemetry_manager.record_request_metrics("/health", "GET", 200, duration_ms);
-    
-    Json(response)
+    info!("✅ Health check completed");
+    eprintln!("🔍 Health check response created");
+    response
 }

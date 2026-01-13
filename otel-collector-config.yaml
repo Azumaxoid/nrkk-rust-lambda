@@ -26,22 +26,6 @@ processors:
   # すべてのHistogramメトリクスを変換（最も安全なアプローチ）
   cumulativetodelta:
 
-  # span.kindをinternalからserverに変換するプロセッサー
-  transform:
-    trace_statements:
-      - context: span
-        statements:
-          # transaction.nameが設定されているスパンをserverに変更
-          - set(kind, SPAN_KIND_SERVER) where attributes["transaction.name"] != nil
-          # HTTPハンドラー名を含むスパンをserverに変更
-          - set(kind, SPAN_KIND_SERVER) where name == "POST /"
-          - set(kind, SPAN_KIND_SERVER) where name == "POST /users"
-          - set(kind, SPAN_KIND_SERVER) where name == "POST /orders"
-          - set(kind, SPAN_KIND_SERVER) where name == "POST /analytics"
-          - set(kind, SPAN_KIND_SERVER) where name == "POST /notifications"
-          - set(kind, SPAN_KIND_SERVER) where name == "POST /admin"
-          - set(kind, SPAN_KIND_SERVER) where name == "GET /health"
-
 exporters:
   # Console exporter for development
   debug:
@@ -59,12 +43,12 @@ exporters:
 
   # New Relic OTLP exporter for traces and metrics
   otlp/newrelic:
-    endpoint: https://otlp.nr-data.net:4317
+    endpoint: https://otlp.nr-data.net:4318
     headers:
       api-key: ${NEW_RELIC_LICENSE_KEY}
     tls:
-      insecure: false
-    # New Relic用の送信間隔設定
+    compression: gzip
+    timeout: 30s
     sending_queue:
       queue_size: 1000
     retry_on_failure:
@@ -72,6 +56,7 @@ exporters:
       initial_interval: 10s
       max_interval: 60s
       max_elapsed_time: 300s
+
 
 service:
   pipelines:
@@ -83,7 +68,7 @@ service:
     metrics:
       receivers: [otlp]
       # 【重要】cumulativetodeltaプロセッサーを追加
-      processors: [resource, batch]
+      processors: [resource, cumulativetodelta, batch]
       exporters: [debug, prometheus, otlp/newrelic]
     
     logs:

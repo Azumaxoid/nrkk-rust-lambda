@@ -85,8 +85,6 @@ where
                 http.method = %req.payload.http_method,
                 http.route = %req.payload.path,
                 transaction.name = %transaction_name,
-                faas.execution = %req.context.request_id,
-                faas.id = %req.context.invoked_function_arn,
                 cloud.account.id = %req.context.invoked_function_arn.split(':').nth(4).unwrap_or("unknown"),
                 cloud.region = %std::env::var("AWS_REGION").unwrap_or_else(|_| "unknown".to_string()),
                 service.name = %service_name,

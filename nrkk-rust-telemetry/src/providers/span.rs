@@ -13,6 +13,7 @@ use opentelemetry_sdk::{
     logs::SdkLoggerProvider,
     Resource,
 };
+use std::time::Duration;
 use tracing::Span;
 use tracing_opentelemetry::OpenTelemetrySpanExt;
 use tracing_subscriber::prelude::*;
@@ -351,6 +352,7 @@ impl StandardSpanProvider {
             }
         };
         
+        // 即座エクスポート設定（ブロッキングを回避）
         Ok(SdkTracerProvider::builder()
             .with_batch_exporter(exporter)
             .with_resource(resource)
@@ -403,7 +405,7 @@ impl StandardSpanProvider {
 
         let logger_provider = SdkLoggerProvider::builder()
             .with_resource(resource)
-            .with_simple_exporter(exporter)  // バッチではなくシンプルエクスポーター
+            .with_batch_exporter(exporter)
             .build();
 
         Ok(logger_provider)
@@ -440,7 +442,7 @@ impl SpanProvider for StandardSpanProvider {
         
         // 環境変数からログレベルを取得、デフォルトはwarn（OpenTelemetry SDKのDEBUGログを抑制）
         let env_filter = std::env::var("RUST_LOG")
-            .unwrap_or_else(|_| "error,nrkk_rust_lambda=info,opentelemetry_sdk=error,opentelemetry=error,opentelemetry_otlp=error".to_string());
+            .unwrap_or_else(|_| "info".to_string());
 
         let subscriber = tracing_subscriber::registry()
             .with(telemetry_layer)
@@ -473,24 +475,24 @@ impl SpanProvider for StandardSpanProvider {
     }
     
     async fn force_flush(&self) -> Result<(), TelemetryError> {
-        tracing::info!("� StandarrdSpanProvider: Starting force flush to OTLP collector");
-        tracing::info!("📊 StandardSpanProvider: OTLP endpoint: {}", self.config.otlp_endpoint);
-        tracing::info!("📊 StandardSpanProvider: OTLP protocol: {:?}", self.config.otlp_protocol);
+        eprintln!("📊 StandardSpanProvider: Starting force flush to OTLP collector");
+        eprintln!("📊 StandardSpanProvider: OTLP endpoint: {}", self.config.otlp_endpoint);
+        eprintln!("📊 StandardSpanProvider: OTLP protocol: {:?}", self.config.otlp_protocol);
         
         // 保存されたTracerProviderを直接フラッシュ
         if let Some(provider) = self.tracer_provider.lock().unwrap().as_ref() {
-            tracing::info!("📊 StandardSpanProvider: TracerProvider found, attempting flush...");
+            eprintln!("📊 StandardSpanProvider: TracerProvider found, attempting flush...");
             
             let flush_start = std::time::Instant::now();
             match provider.force_flush() {
                 Ok(_) => {
                     let flush_duration = flush_start.elapsed();
-                    tracing::info!("✅ StandardSpanProvider: Spans successfully flushed to OTLP collector in {:?}", flush_duration);
+                    eprintln!("✅ StandardSpanProvider: Spans successfully flushed to OTLP collector in {:?}", flush_duration);
                 }
                 Err(e) => {
                     let flush_duration = flush_start.elapsed();
-                    tracing::error!("❌ Failed to force flush Standard tracer provider after {:?}: {}", flush_duration, e);
-                    tracing::error!("❌ Flush error details: {:?}", e);
+                    eprintln!("❌ Failed to force flush Standard tracer provider after {:?}: {}", flush_duration, e);
+                    eprintln!("❌ Flush error details: {:?}", e);
                     return Err(TelemetryError::export_error(
                         "standard_spans_flush", 
                         format!("Failed to flush: {}", e)
@@ -498,10 +500,10 @@ impl SpanProvider for StandardSpanProvider {
                 }
             }
         } else {
-            tracing::warn!("⚠️ StandardSpanProvider: Skipping flush - provider not initialized");
+            eprintln!("⚠️ StandardSpanProvider: Skipping flush - provider not initialized");
         }
         
-        tracing::info!("🏁 StandardSpanProvider: Force flush completed");
+        eprintln!("🏁 StandardSpanProvider: Force flush completed");
         Ok(())
     }
     
@@ -709,14 +711,6 @@ impl LambdaSpanProvider {
                 KeyValue::new("service.name", self.config.service_name.clone()),
                 KeyValue::new("service.version", self.config.service_version.clone()),
                 KeyValue::new("deployment.environment", self.config.environment.clone()),
-                KeyValue::new("faas.name", 
-                    std::env::var("AWS_LAMBDA_FUNCTION_NAME")
-                        .unwrap_or_else(|_| "unknown".to_string())
-                ),
-                KeyValue::new("faas.version", 
-                    std::env::var("AWS_LAMBDA_FUNCTION_VERSION")
-                        .unwrap_or_else(|_| "$LATEST".to_string())
-                ),
                 KeyValue::new("cloud.provider", "aws"),
                 KeyValue::new("cloud.platform", "aws_lambda"),
             ])
@@ -798,14 +792,6 @@ impl LambdaSpanProvider {
                 KeyValue::new("service.name", self.config.service_name.clone()),
                 KeyValue::new("service.version", self.config.service_version.clone()),
                 KeyValue::new("deployment.environment", self.config.environment.clone()),
-                KeyValue::new("faas.name", 
-                    std::env::var("AWS_LAMBDA_FUNCTION_NAME")
-                        .unwrap_or_else(|_| "unknown".to_string())
-                ),
-                KeyValue::new("faas.version", 
-                    std::env::var("AWS_LAMBDA_FUNCTION_VERSION")
-                        .unwrap_or_else(|_| "$LATEST".to_string())
-                ),
                 KeyValue::new("cloud.provider", "aws"),
                 KeyValue::new("cloud.platform", "aws_lambda"),
             ])
