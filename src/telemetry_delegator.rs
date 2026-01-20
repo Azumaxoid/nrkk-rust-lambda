@@ -130,9 +130,9 @@ impl TelemetryDelegator {
     }
 
     /// HTTPリクエストメトリクスを記録
-    pub fn record_request_metrics(&self, endpoint: &str, method: &str, status_code: u16, duration_ms: f64) {
+    pub fn record_request_metrics(&self, endpoint: &str, method: &str, status_code: u16, duration_ms: f64, error: Option<&dyn std::error::Error>) {
         if let Some(manager) = GLOBAL_RUST_TELEMETRY_MANAGER.get() {
-            manager.record_request_metrics(endpoint, method, status_code, duration_ms);
+            manager.record_request_metrics(endpoint, method, status_code, duration_ms, error);
         } else {
             tracing::warn!("⚠️ nrkk-rust-telemetry manager not initialized");
         }
@@ -169,6 +169,24 @@ impl TelemetryDelegator {
     pub fn record_custom_metric(&self, name: &str, value: f64) {
         if let Some(manager) = GLOBAL_RUST_TELEMETRY_MANAGER.get() {
             manager.record_custom_metric(name, value, vec![]);
+        } else {
+            tracing::warn!("⚠️ nrkk-rust-telemetry manager not initialized");
+        }
+    }
+
+    /// データベース操作の継続時間メトリクスを記録
+    pub fn record_db_operation_duration(&self, duration_secs: f64, attributes: Vec<nrkk_rust_telemetry::KeyValue>) {
+        if let Some(manager) = GLOBAL_RUST_TELEMETRY_MANAGER.get() {
+            manager.record_db_operation_duration(duration_secs, attributes);
+        } else {
+            tracing::warn!("⚠️ nrkk-rust-telemetry manager not initialized");
+        }
+    }
+
+    /// データベース操作で返された行数メトリクスを記録
+    pub fn record_db_response_returned_rows(&self, rows: u64, attributes: Vec<nrkk_rust_telemetry::KeyValue>) {
+        if let Some(manager) = GLOBAL_RUST_TELEMETRY_MANAGER.get() {
+            manager.record_db_response_returned_rows(rows, attributes);
         } else {
             tracing::warn!("⚠️ nrkk-rust-telemetry manager not initialized");
         }
@@ -267,8 +285,8 @@ pub async fn shutdown_telemetry() {
     global_delegator().shutdown_telemetry().await;
 }
 
-pub fn record_request_metrics(endpoint: &str, method: &str, status_code: u16, duration_ms: f64) {
-    global_delegator().record_request_metrics(endpoint, method, status_code, duration_ms);
+pub fn record_request_metrics(endpoint: &str, method: &str, status_code: u16, duration_ms: f64, error: Option<&dyn std::error::Error>) {
+    global_delegator().record_request_metrics(endpoint, method, status_code, duration_ms, error);
 }
 
 pub fn record_error_in_span(error: &dyn std::error::Error) {
@@ -285,6 +303,16 @@ pub fn record_user_info(user_id: &str, tenant_id: &str) {
 
 pub fn record_custom_metric(name: &str, value: f64) {
     global_delegator().record_custom_metric(name, value);
+}
+
+/// データベース操作の継続時間メトリクスを記録（グローバル関数）
+pub fn record_db_operation_duration(duration_secs: f64, attributes: Vec<nrkk_rust_telemetry::KeyValue>) {
+    global_delegator().record_db_operation_duration(duration_secs, attributes);
+}
+
+/// データベース操作で返された行数メトリクスを記録（グローバル関数）
+pub fn record_db_response_returned_rows(rows: u64, attributes: Vec<nrkk_rust_telemetry::KeyValue>) {
+    global_delegator().record_db_response_returned_rows(rows, attributes);
 }
 
 /// テレメトリを強制フラッシュ（グローバル関数）

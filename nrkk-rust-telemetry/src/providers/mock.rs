@@ -3,7 +3,7 @@
 use async_trait::async_trait;
 use opentelemetry::KeyValue;
 use crate::error::TelemetryError;
-use crate::providers::{SpanProvider, MetricsProvider, LoggingProvider};
+use crate::providers::{SpanProvider, MetricsProvider};
 
 /// モックSpanプロバイダー
 #[derive(Debug)]
@@ -71,7 +71,7 @@ impl MetricsProvider for MockMetricsProvider {
         Ok(())
     }
     
-    fn record_request_metrics(&self, _endpoint: &str, _method: &str, _status_code: u16, _duration_ms: f64) {
+    fn record_request_metrics(&self, _endpoint: &str, _method: &str, _status_code: u16, _duration_ms: f64, _error: Option<&dyn std::error::Error>) {
         // モック実装
     }
     
@@ -84,37 +84,6 @@ impl MetricsProvider for MockMetricsProvider {
     }
     
     fn record_body_size(&self, _endpoint: &str, _method: &str, _request_size: u64, _response_size: u64) {
-        // モック実装
-    }
-}
-
-/// モックログプロバイダー
-#[derive(Debug)]
-pub struct MockLoggingProvider;
-
-#[async_trait]
-impl LoggingProvider for MockLoggingProvider {
-    async fn init(&self) -> Result<(), TelemetryError> {
-        Ok(())
-    }
-    
-    async fn shutdown(&self) -> Result<(), TelemetryError> {
-        Ok(())
-    }
-    
-    async fn force_flush(&self) -> Result<(), TelemetryError> {
-        Ok(())
-    }
-    
-    fn log_info(&self, _message: &str) {
-        // モック実装
-    }
-    
-    fn log_error(&self, _message: &str) {
-        // モック実装
-    }
-    
-    fn log_debug(&self, _message: &str) {
         // モック実装
     }
 }

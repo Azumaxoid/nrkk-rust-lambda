@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 use crate::config::TelemetryConfig;
-use crate::providers::{SpanProvider, MetricsProvider, LoggingProvider};
+use crate::providers::{SpanProvider, MetricsProvider};
 
 /// 環境タイプ
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -103,33 +103,4 @@ impl TelemetryFactory {
         }
     }
 
-    /// ログプロバイダーを作成
-    pub fn create_logging_provider(
-        env: EnvironmentType,
-        config: &TelemetryConfig,
-    ) -> Arc<dyn LoggingProvider> {
-        match env {
-            EnvironmentType::Standard => {
-                #[cfg(test)]
-                {
-                    Arc::new(crate::providers::mock::MockLoggingProvider)
-                }
-                #[cfg(not(test))]
-                {
-                    Arc::new(crate::providers::StandardLoggingProvider::new(config.clone()))
-                }
-            }
-            EnvironmentType::Lambda => {
-                #[cfg(test)]
-                {
-                    Arc::new(crate::providers::mock::MockLoggingProvider)
-                }
-                #[cfg(not(test))]
-                {
-                    tracing::info!("🏭 Creating OpenTelemetryLoggingProvider for Lambda environment");
-                    Arc::new(crate::providers::OpenTelemetryLoggingProvider::new(config.clone()))
-                }
-            }
-        }
-    }
 }

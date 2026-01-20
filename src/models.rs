@@ -21,6 +21,8 @@ pub struct Response {
 #[derive(Debug, Deserialize, Serialize, Clone)]
 pub struct ApiGatewayRequest {
     pub body: Option<String>,
+    #[serde(rename = "isBase64Encoded")]
+    pub is_base64_encoded: Option<bool>,
     pub headers: Option<std::collections::HashMap<String, String>>,
     #[serde(rename = "httpMethod")]
     pub http_method: String,

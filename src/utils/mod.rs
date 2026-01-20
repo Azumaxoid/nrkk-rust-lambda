@@ -1,3 +1,8 @@
+pub mod db_metrics;
+
+pub use db_metrics::{DbOperationMetrics, instrument_db_operation, instrument_db_operation_with_rows};
+
+// Delay processing utility
 use log::info;
 use tracing::instrument;
 use std::time::Duration;
@@ -114,3 +119,4 @@ impl DelayUtil {
         Self::simulate_processing(delay_ms, &format!("file_{}", io_type)).await;
     }
 }
+

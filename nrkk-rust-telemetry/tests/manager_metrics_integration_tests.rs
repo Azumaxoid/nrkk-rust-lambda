@@ -17,7 +17,7 @@ async fn test_manager_metrics_integration_standard() {
     // Note: We don't assert on init result due to potential global tracer conflicts in tests
     
     // Test metrics recording through manager (this should work regardless)
-    manager.record_request_metrics("/api/test", "GET", 200, 150.5);
+    manager.record_request_metrics("/api/test", "GET", 200, 150.5, None);
     manager.record_custom_metric("test_counter", 42.0, vec![
         KeyValue::new("environment", "test"),
         KeyValue::new("component", "manager")
@@ -45,7 +45,7 @@ async fn test_manager_metrics_integration_lambda() {
     // Note: We don't assert on init result due to potential global tracer conflicts in tests
     
     // Test metrics recording through manager (Lambda-specific)
-    manager.record_request_metrics("/lambda/handler", "POST", 201, 89.3);
+    manager.record_request_metrics("/lambda/handler", "POST", 201, 89.3, None);
     manager.record_custom_metric("lambda_invocations", 1.0, vec![
         KeyValue::new("faas.execution", "lambda"),
         KeyValue::new("aws.lambda.function_name", "test-function")
@@ -77,7 +77,7 @@ async fn test_manager_auto_environment_detection() {
     // Note: We don't assert on init result due to potential global tracer conflicts in tests
     
     // Test that metrics work regardless of detected environment
-    manager.record_request_metrics("/auto/test", "PUT", 204, 75.2);
+    manager.record_request_metrics("/auto/test", "PUT", 204, 75.2, None);
     manager.record_custom_metric("auto_metric", 99.9, vec![]);
     manager.record_body_size("/auto/test", "PUT", 256, 128);
     
@@ -97,7 +97,7 @@ async fn test_manager_metrics_only() {
     let manager = TelemetryManager::new_with_environment(config, EnvironmentType::Standard);
     
     // Test metrics operations without initialization (should work)
-    manager.record_request_metrics("/metrics-only", "GET", 200, 123.45);
+    manager.record_request_metrics("/metrics-only", "GET", 200, 123.45, None);
     manager.record_custom_metric("metrics_only_test", 1.0, vec![
         KeyValue::new("test.type", "metrics-only")
     ]);

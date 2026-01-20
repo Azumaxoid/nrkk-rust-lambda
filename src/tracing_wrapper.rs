@@ -11,6 +11,7 @@ use std::pin::Pin;
 use std::task::{Context, Poll};
 use tower::Service;
 use nrkk_rust_lambda::telemetry_delegator;
+use nrkk_rust_lambda::transaction_context;
 
 /// ハンドラー関数の型定義
 pub type HandlerFn = fn(LambdaEvent<ApiGatewayRequest>) -> Pin<Box<dyn Future<Output = Result<ApiGatewayResponse, Error>> + Send>>;
@@ -65,6 +66,11 @@ where
     }
 
     fn call(&mut self, req: LambdaEvent<ApiGatewayRequest>) -> Self::Future {
+        // 現在のスパンをクリア（lambda_runtimeが自動生成するスパンを無効化）
+        // Span::none()を使って新しいコンテキストを作成し、既存のスパンを無視
+        // これにより、lambda_runtimeが自動生成するスパンが親スパンとして使われないようにする
+        let _clear_context = Span::none();
+        
         let fut = self.inner.call(req.clone());
         
         Box::pin(async move {
@@ -85,6 +91,9 @@ where
                 http.method = %req.payload.http_method,
                 http.route = %req.payload.path,
                 transaction.name = %transaction_name,
+                transactionName = %transaction_name,
+                transaction.type = "Web",
+                transactionType = "Web",
                 cloud.account.id = %req.context.invoked_function_arn.split(':').nth(4).unwrap_or("unknown"),
                 cloud.region = %std::env::var("AWS_REGION").unwrap_or_else(|_| "unknown".to_string()),
                 service.name = %service_name,
@@ -93,6 +102,10 @@ where
             );
             
             async move {
+                // transaction.nameとtransaction.typeをtask_localに保存
+                transaction_context::set_transaction_name(transaction_name.clone());
+                transaction_context::set_transaction_type("Web".to_string());
+                
                 info!("🎯 Custom ROOT span created for Lambda invocation (no parent)");
                 info!("📊 Span attributes: {} | {}", span_name, transaction_name);
                 

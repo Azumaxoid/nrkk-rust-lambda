@@ -81,7 +81,10 @@ async fn process_business_logic(request: &Request) -> Result<Response, Box<dyn s
     services::validation_service::ValidationService::validate_request(&request)?;
     
     // Data processing
-    let result = services::data_service::DataService::process_data(&request)?;
+    eprintln!("🎯 [process_business_logic] About to call data_service::process_data");
+    let result = services::data_service::DataService::process_data(&request).await
+        .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send + Sync>)?;
+    eprintln!("✅ [process_business_logic] data_service::process_data completed successfully");
     
     // Cache service call
     tokio::time::sleep(std::time::Duration::from_millis(400)).await;

@@ -4,6 +4,7 @@ pub mod errors;
 pub mod utils;
 pub mod telemetry_delegator;
 pub mod processes;
+pub mod transaction_context;
 
 use models::{Request, Response};
 use log::{debug, error};
@@ -151,13 +152,14 @@ pub async fn flush_telemetry_immediately() {
 /// * `method` - HTTPメソッド（例: "GET", "POST"）
 /// * `status_code` - HTTPステータスコード（例: 200, 500）
 /// * `duration_ms` - リクエスト処理時間（ミリ秒）
-pub fn record_request_metrics(endpoint: &str, method: &str, status_code: u16, duration_ms: f64) {
+/// * `error` - エラー情報（オプショナル）。エラーの場合、error.type属性が追加される
+pub fn record_request_metrics(endpoint: &str, method: &str, status_code: u16, duration_ms: f64, error: Option<&dyn std::error::Error>) {
     // Lambda環境でグローバルTelemetryManagerが利用可能な場合、直接使用
     if let Some(manager) = GLOBAL_TELEMETRY_MANAGER.get() {
-        manager.record_request_metrics(endpoint, method, status_code, duration_ms);
+        manager.record_request_metrics(endpoint, method, status_code, duration_ms, error);
     } else {
         // フォールバック: delegatorを使用
-        telemetry_delegator::record_request_metrics(endpoint, method, status_code, duration_ms);
+        telemetry_delegator::record_request_metrics(endpoint, method, status_code, duration_ms, error);
     }
 }
 

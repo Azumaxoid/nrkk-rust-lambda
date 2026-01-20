@@ -5,6 +5,7 @@
 pub mod config;
 pub mod error;
 pub mod factory;
+pub mod layers;
 pub mod manager;
 pub mod providers;
 
@@ -13,7 +14,7 @@ pub use config::TelemetryConfig;
 pub use error::TelemetryError;
 pub use factory::{TelemetryFactory, EnvironmentType};
 pub use manager::TelemetryManager;
-pub use providers::{SpanProvider, StandardSpanProvider, LambdaSpanProvider, MetricsProvider, LoggingProvider, SpanGuard, AsyncSpanGuard};
+pub use providers::{SpanProvider, StandardSpanProvider, LambdaSpanProvider, MetricsProvider, SpanGuard, AsyncSpanGuard};
 
 #[cfg(feature = "lambda")]
 pub use manager::LambdaSpanGuard;

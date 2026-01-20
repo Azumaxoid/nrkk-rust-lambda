@@ -53,56 +53,129 @@ pub async fn function_handler(event: LambdaEvent<ApiGatewayRequest>) -> Result<A
     // Lambda環境情報をログに記録
     debug!("Lambda function ARN from context: {}", context.invoked_function_arn);
     
+    // デバッグ: 受信したイベント全体をログに出力
+    eprintln!("🔍 Received API Gateway Request:");
+    eprintln!("   path: {}", api_request.path);
+    eprintln!("   method: {}", api_request.http_method);
+    eprintln!("   body: {:?}", api_request.body.as_ref().map(|b| if b.len() > 200 { format!("{}... (truncated)", &b[..200]) } else { b.clone() }));
+    eprintln!("   body length: {:?}", api_request.body.as_ref().map(|b| b.len()));
+    eprintln!("   isBase64Encoded: {:?}", api_request.is_base64_encoded);
+    eprintln!("   headers: {:?}", api_request.headers);
+    
     // レスポンスヘッダーを設定
     let mut headers = HashMap::new();
     headers.insert("Content-Type".to_string(), "application/json".to_string());
     headers.insert("Access-Control-Allow-Origin".to_string(), "*".to_string());
 
     // ボディからRequestを解析
-    let request: Request = match api_request.body {
+    // GET、DELETE、HEAD、OPTIONSなど、ボディが不要なメソッドではボディがなくてもエラーにしない
+    // POST、PUT、PATCHなど、ボディが必要なメソッドではボディが必須
+    let method = api_request.http_method.to_uppercase();
+    let body_required = matches!(method.as_str(), "POST" | "PUT" | "PATCH");
+    
+    let body_str = api_request.body.as_ref()
+        .map(|s| s.as_str())
+        .filter(|s| !s.is_empty());
+    
+    let request: Request = match body_str {
         Some(body) => {
-            match serde_json::from_str::<Request>(&body) {
-                Ok(req) => req,
+            eprintln!("🔍 Parsing request body: {}", body);
+            debug!("Request body: {}", body);
+            match serde_json::from_str::<Request>(body) {
+                Ok(req) => {
+                    eprintln!("✅ Successfully parsed request: user_id={}, tenant_id={}, action={}", 
+                             req.user_id, req.tenant_id, req.action);
+                    req
+                }
                 Err(e) => {
-                    // HTTPリクエストメトリクスを記録（400エラー）
-                    record_request_metrics(&api_request.path, &api_request.http_method, 400, 0.0);
-                    
-                    // Lambda関数終了前にメトリクスを強制送信
-                    flush_telemetry_immediately().await;
-                    
-                    error!("Failed to parse request body: {}", e);
-                    
-                    return Ok(ApiGatewayResponse {
-                        status_code: 400,
-                        headers,
-                        body: serde_json::json!({
-                            "error": "Invalid request body",
-                            "details": e.to_string()
-                        }).to_string(),
-                    });
+                    // ボディが必要なメソッドではパースエラーをエラーとして扱う
+                    if body_required {
+                        eprintln!("❌ Failed to parse request body: {} (body: {})", e, body);
+                        record_request_metrics(&api_request.path, &api_request.http_method, 400, 0.0, Some(&e));
+                        flush_telemetry_immediately().await;
+                        error!("Failed to parse request body: {} (body: {})", e, body);
+                        
+                        return Ok(ApiGatewayResponse {
+                            status_code: 400,
+                            headers,
+                            body: serde_json::json!({
+                                "error": "Invalid request body",
+                                "details": e.to_string()
+                            }).to_string(),
+                        });
+                    } else {
+                        // ボディが不要なメソッドでは、パースエラーを無視してデフォルト値を使用
+                        eprintln!("⚠️ Failed to parse request body for {} method, using defaults: {}", method, e);
+                        // クエリパラメータやパスパラメータから情報を取得する試み
+                        // デフォルト値でRequestを作成
+                        Request {
+                            user_id: api_request.query_string_parameters
+                                .as_ref()
+                                .and_then(|params| params.get("user_id"))
+                                .cloned()
+                                .unwrap_or_else(|| "unknown".to_string()),
+                            tenant_id: api_request.query_string_parameters
+                                .as_ref()
+                                .and_then(|params| params.get("tenant_id"))
+                                .cloned()
+                                .unwrap_or_else(|| "unknown".to_string()),
+                            action: api_request.query_string_parameters
+                                .as_ref()
+                                .and_then(|params| params.get("action"))
+                                .cloned()
+                                .unwrap_or_else(|| "get".to_string()),
+                            data: None,
+                            index: None,
+                        }
+                    }
                 }
             }
         }
         None => {
-            // HTTPリクエストメトリクスを記録（400エラー）
-            record_request_metrics(&api_request.path, &api_request.http_method, 400, 0.0);
-            
-            // Lambda関数終了前にメトリクスを強制送信
-            flush_telemetry_immediately().await;
-            
-            error!("Missing request body");
-            
-            return Ok(ApiGatewayResponse {
-                status_code: 400,
-                headers,
-                body: serde_json::json!({
-                    "error": "Missing request body"
-                }).to_string(),
-            });
+            // ボディが必要なメソッドでは、ボディがないとエラー
+            if body_required {
+                record_request_metrics(&api_request.path, &api_request.http_method, 400, 0.0, None);
+                flush_telemetry_immediately().await;
+                error!("Missing request body for {} method (body is required)", method);
+                eprintln!("❌ Missing body for {} method - Full request: {:?}", method, api_request);
+                
+                return Ok(ApiGatewayResponse {
+                    status_code: 400,
+                    headers,
+                    body: serde_json::json!({
+                        "error": "Missing request body",
+                        "details": format!("Request body is required for {} method and must be valid JSON", method)
+                    }).to_string(),
+                });
+            } else {
+                // ボディが不要なメソッドでは、クエリパラメータやパスパラメータから情報を取得
+                eprintln!("ℹ️ No body for {} method, using query/path parameters", method);
+                Request {
+                    user_id: api_request.query_string_parameters
+                        .as_ref()
+                        .and_then(|params| params.get("user_id"))
+                        .cloned()
+                        .unwrap_or_else(|| "unknown".to_string()),
+                    tenant_id: api_request.query_string_parameters
+                        .as_ref()
+                        .and_then(|params| params.get("tenant_id"))
+                        .cloned()
+                        .unwrap_or_else(|| "unknown".to_string()),
+                    action: api_request.query_string_parameters
+                        .as_ref()
+                        .and_then(|params| params.get("action"))
+                        .cloned()
+                        .unwrap_or_else(|| "get".to_string()),
+                    data: None,
+                    index: None,
+                }
+            }
         }
     };
 
     let route = &api_request.path;
+    eprintln!("🚀 Processing request for route: {}, user_id: {}, tenant_id: {}", 
+          route, request.user_id, request.tenant_id);
     info!("Processing request for route: {}, user_id: {}, tenant_id: {}", 
           route, request.user_id, request.tenant_id);
     
@@ -125,7 +198,7 @@ pub async fn function_handler(event: LambdaEvent<ApiGatewayRequest>) -> Result<A
             let duration_ms = start_time.elapsed().as_millis() as f64;
             
             // HTTPリクエストメトリクスを記録
-            record_request_metrics(route, &api_request.http_method, 200, duration_ms);
+            record_request_metrics(route, &api_request.http_method, 200, duration_ms, None);
             flush_telemetry_immediately().await;
             info!("Business logic completed successfully for route: {} in {:.2}ms", route, duration_ms);
 
@@ -142,7 +215,7 @@ pub async fn function_handler(event: LambdaEvent<ApiGatewayRequest>) -> Result<A
             record_error_in_span(&*e);
             
             // HTTPリクエストメトリクスを記録（エラーケース）
-            record_request_metrics(route, &api_request.http_method, 500, duration_ms);
+            record_request_metrics(route, &api_request.http_method, 500, duration_ms, Some(e.as_ref()));
             
             // Lambda関数終了前にメトリクスを強制送信
             flush_telemetry_immediately().await;

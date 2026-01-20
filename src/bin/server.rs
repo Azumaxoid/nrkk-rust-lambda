@@ -96,7 +96,7 @@ async fn main() {
     ];
     
     for (path, method) in endpoints {
-        global_delegator().record_request_metrics(path, method, 0, 0.0); // 初期化メトリクス
+        global_delegator().record_request_metrics(path, method, 0, 0.0, None); // 初期化メトリクス
     }
     
     eprintln!("✅ Server initialization metrics sent successfully");
@@ -143,7 +143,7 @@ async fn handle_request(
             let duration_ms = start_time.elapsed().as_millis() as f64;
             
             // メトリクスを記録
-            global_delegator().record_request_metrics("/", "POST", 200, duration_ms);
+            global_delegator().record_request_metrics("/", "POST", 200, duration_ms, None);
             
             info!("✅ Request completed successfully");
             ResponseJson(json!({
@@ -156,7 +156,7 @@ async fn handle_request(
             global_delegator().record_error_in_span(e.as_ref());
             
             // エラーメトリクスを記録
-            global_delegator().record_request_metrics("/", "POST", 500, duration_ms);
+            global_delegator().record_request_metrics("/", "POST", 500, duration_ms, Some(e.as_ref()));
             
             error!("❌ Request failed: {}", e);
             ResponseJson(json!({
@@ -196,7 +196,7 @@ async fn handle_users_request(
             let duration_ms = start_time.elapsed().as_millis() as f64;
             
             // メトリクスを記録
-            global_delegator().record_request_metrics("/users", "POST", 200, duration_ms);
+            global_delegator().record_request_metrics("/users", "POST", 200, duration_ms, None);
             
             info!("✅ Users request completed successfully");
             ResponseJson(json!({
@@ -209,7 +209,7 @@ async fn handle_users_request(
             global_delegator().record_error_in_span(e.as_ref());
             
             // エラーメトリクスを記録
-            global_delegator().record_request_metrics("/users", "POST", 500, duration_ms);
+            global_delegator().record_request_metrics("/users", "POST", 500, duration_ms, Some(e.as_ref()));
             
             error!("❌ Users request failed: {}", e);
             ResponseJson(json!({
@@ -251,7 +251,7 @@ async fn handle_orders_request(
             let duration_ms = start_time.elapsed().as_millis() as f64;
             
             // メトリクスを記録
-            global_delegator().record_request_metrics("/orders", "POST", 200, duration_ms);
+            global_delegator().record_request_metrics("/orders", "POST", 200, duration_ms, None);
             
             info!("✅ Orders request completed successfully");
             ResponseJson(json!({
@@ -264,7 +264,7 @@ async fn handle_orders_request(
             global_delegator().record_error_in_span(e.as_ref());
             
             // エラーメトリクスを記録
-            global_delegator().record_request_metrics("/orders", "POST", 500, duration_ms);
+            global_delegator().record_request_metrics("/orders", "POST", 500, duration_ms, Some(e.as_ref()));
             
             error!("❌ Orders request failed: {}", e);
             ResponseJson(json!({
@@ -308,7 +308,7 @@ async fn handle_analytics_request(
             tracing::Span::current().record("result", "success");
             
             // メトリクスを記録
-            global_delegator().record_request_metrics("/analytics", "POST", 200, duration_ms);
+            global_delegator().record_request_metrics("/analytics", "POST", 200, duration_ms, None);
             
             info!("✅ Analytics request completed successfully");
             ResponseJson(json!({
@@ -323,7 +323,7 @@ async fn handle_analytics_request(
             global_delegator().record_error_in_span(e.as_ref());
             
             // エラーメトリクスを記録
-            global_delegator().record_request_metrics("/analytics", "POST", 500, duration_ms);
+            global_delegator().record_request_metrics("/analytics", "POST", 500, duration_ms, Some(e.as_ref()));
             
             error!("❌ Analytics request failed: {}", e);
             ResponseJson(json!({
@@ -367,7 +367,7 @@ async fn handle_notifications_request(
             tracing::Span::current().record("result", "success");
             
             // メトリクスを記録
-            global_delegator().record_request_metrics("/notifications", "POST", 200, duration_ms);
+            global_delegator().record_request_metrics("/notifications", "POST", 200, duration_ms, None);
             
             info!("✅ Notifications request completed successfully");
             ResponseJson(json!({
@@ -382,7 +382,7 @@ async fn handle_notifications_request(
             global_delegator().record_error_in_span(e.as_ref());
             
             // エラーメトリクスを記録
-            global_delegator().record_request_metrics("/notifications", "POST", 500, duration_ms);
+            global_delegator().record_request_metrics("/notifications", "POST", 500, duration_ms, Some(e.as_ref()));
             
             error!("❌ Notifications request failed: {}", e);
             ResponseJson(json!({
@@ -429,7 +429,7 @@ async fn handle_admin_request(
             tracing::Span::current().record("result", "success");
             
             // メトリクスを記録
-            global_delegator().record_request_metrics("/admin", "POST", 200, duration_ms);
+            global_delegator().record_request_metrics("/admin", "POST", 200, duration_ms, None);
             
             info!("✅ Admin request completed successfully");
             ResponseJson(json!({
@@ -444,7 +444,7 @@ async fn handle_admin_request(
             global_delegator().record_error_in_span(e.as_ref());
             
             // エラーメトリクスを記録
-            global_delegator().record_request_metrics("/admin", "POST", 500, duration_ms);
+            global_delegator().record_request_metrics("/admin", "POST", 500, duration_ms, Some(e.as_ref()));
             
             error!("❌ Admin request failed: {}", e);
             ResponseJson(json!({

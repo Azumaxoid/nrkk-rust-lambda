@@ -22,6 +22,12 @@ pub enum AppError {
     
     #[error("Data processing error: {0}")]
     DataProcessingError(String),
+    
+    #[error("Database error: {0}")]
+    DatabaseError(String),
+    
+    #[error("User not found: {0}")]
+    UserNotFound(String),
 }
 
 // lambda_runtime::Error は Box<dyn std::error::Error + Send + Sync> のエイリアス

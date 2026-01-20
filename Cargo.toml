@@ -43,6 +43,9 @@ futures = "0.3"
 # Telemetry crates (internal)
 nrkk-rust-telemetry = { path = "./nrkk-rust-telemetry" }
 
+# Database dependencies (removed SQLite support for Lambda compatibility)
+url = "2.5"  # Used for parsing database URLs in db_metrics
+
 [dev-dependencies]
 tokio-test = "0.4"
 
