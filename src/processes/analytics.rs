@@ -1,4 +1,5 @@
 use crate::models::{Request, Response};
+use crate::services;
 use log::info;
 use tracing::instrument;
 
@@ -29,6 +30,12 @@ pub async fn process_analytics_logic(request: &Request) -> Result<Response, Box<
     // データ収集
     tokio::time::sleep(std::time::Duration::from_millis(350)).await;
     
+    // Data processing for analytics operations
+    eprintln!("🎯 [process_analytics_logic] About to call data_service::process_data");
+    let data_result = services::data_service::DataService::process_data(&request).await
+        .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send + Sync>)?;
+    eprintln!("✅ [process_analytics_logic] data_service::process_data completed successfully");
+    
     // データ分析
     tokio::time::sleep(std::time::Duration::from_millis(650)).await;
     
@@ -37,7 +44,7 @@ pub async fn process_analytics_logic(request: &Request) -> Result<Response, Box<
     
     Ok(Response {
         message: format!("Analytics processing completed for user {}", request.user_id),
-        data: format!("Analytics action: {} - Complex calculations completed", request.action),
+        data: data_result,
         user_id: request.user_id.clone(),
         tenant_id: request.tenant_id.clone(),
     })

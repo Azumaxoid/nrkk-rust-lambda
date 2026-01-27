@@ -33,6 +33,12 @@ pub async fn process_admin_logic(request: &Request) -> Result<Response, Box<dyn 
     // システム設定変更（シミュレート）
     tokio::time::sleep(std::time::Duration::from_millis(850)).await;
     
+    // Data processing for admin-related operations
+    eprintln!("🎯 [process_admin_logic] About to call data_service::process_data");
+    let data_result = services::data_service::DataService::process_data(&request).await
+        .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send + Sync>)?;
+    eprintln!("✅ [process_admin_logic] data_service::process_data completed successfully");
+    
     // データベースメンテナンス（シミュレート）
     tokio::time::sleep(std::time::Duration::from_millis(1400)).await;
     
@@ -42,7 +48,7 @@ pub async fn process_admin_logic(request: &Request) -> Result<Response, Box<dyn 
     
     Ok(Response {
         message: format!("Admin processing completed for user {}", request.user_id),
-        data: format!("Admin action: {} - High-privilege operations completed", request.action),
+        data: data_result,
         user_id: request.user_id.clone(),
         tenant_id: request.tenant_id.clone(),
     })

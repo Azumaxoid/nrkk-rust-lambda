@@ -120,7 +120,7 @@ impl TelemetryManager {
             return Err(e);
         }
         tracing::info!("✅ TelemetryManager: Metrics provider flushed successfully");
-        
+        /*
         // スパンプロバイダーをフラッシュ
         tracing::info!("📊 TelemetryManager: Flushing span provider...");
         if let Err(e) = self.span_provider.force_flush().await {
@@ -130,6 +130,7 @@ impl TelemetryManager {
         tracing::info!("✅ TelemetryManager: Span provider flushed successfully");
         
         tracing::info!("🏁 TelemetryManager: All providers flushed successfully");
+        */
         Ok(())
     }
 

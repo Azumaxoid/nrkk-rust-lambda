@@ -19,6 +19,7 @@ pub struct DbOperationMetrics {
     pub network_peer_address: Option<String>,
     pub network_peer_port: Option<i64>,
     pub query_summary: Option<String>,
+    pub query: Option<String>,
 }
 
 impl DbOperationMetrics {
@@ -34,6 +35,7 @@ impl DbOperationMetrics {
             network_peer_address: None,
             network_peer_port: None,
             query_summary: None,
+            query: None,
         }
     }
 
@@ -90,6 +92,12 @@ impl DbOperationMetrics {
     /// クエリサマリーを設定
     pub fn with_query_summary(mut self, summary: impl Into<String>) -> Self {
         self.query_summary = Some(summary.into());
+        self
+    }
+
+    /// クエリ文を設定（db.statement用）
+    pub fn with_query(mut self, query: impl Into<String>) -> Self {
+        self.query = Some(query.into());
         self
     }
 }
@@ -223,296 +231,37 @@ where
     // db.query.summaryをOption<&str>に変換（Noneの場合は属性を出力しないため）
     let db_query_summary_str = metrics.query_summary.as_deref();
     
+    // db.statement用のクエリ文を取得（Noneの場合は属性を出力しないため）
+    let db_query_str = metrics.query.as_deref();
+    
+    // metricTimesliceNameを構築: Datastore/statement/${db.collection.name}/${db.sql.table}/${db.operation}
+    let collection_name_for_metric = metrics.collection_name.as_deref().unwrap_or("unknown");
+    let sql_table_for_metric = db_sql_table.unwrap_or("unknown");
+    let metric_timeslice_name = format!("Datastore/statement/{}/{}/{}", collection_name_for_metric, sql_table_for_metric, db_operation);
+    
     // parent_spanをコンテキストとして設定してからspanを作成
-    // db.namespaceとdb.query.summaryがNoneの場合は属性として出力しない（規約準拠）
     // 注意: tracingマクロはspan nameに定数リテラルを要求するため、
     // 固定名"db_operation"を使用し、実際の名前はotel.name属性で設定
     // OpenTelemetry exporterはotel.name属性を実際のspan nameとして使用する
     // （tracing_wrapper.rsと同じ手法）
+    // 
+    // data_service.rsからの呼び出しでは、常にqueryとquery_summaryが設定されているため、
+    // 条件分岐を簡略化して単一のspan作成に統一
     let span = parent_span.in_scope(|| {
-        if let Some(collection) = &metrics.collection_name {
-        // collection_nameがある場合
-        if let Some(sql_table) = db_sql_table {
-            // db.sql.tableが決定できた場合
-            if let Some(namespace) = &metrics.namespace {
-                // db.namespaceがある場合
-                if let Some(query_summary) = db_query_summary_str {
-                    tracing::span!(
-                        parent: &parent_span,
-                        tracing::Level::INFO,
-                        "db_operation",
-                        otel.name = %span_name,
-                        db.system = %metrics.db_system_name,
-                        db.system.name = %metrics.db_system_name,
-                        db.operation.name = %metrics.operation_name,
-                        db.operation = %db_operation,
-                        db.sql.table = %sql_table,
-                        db.collection.name = %collection,
-                        db.namespace = %namespace,
-                        db.query.summary = %query_summary,
-                        transaction.name = %transaction_name,
-                        transaction.type = %transaction_type,
-                    )
-                } else {
-                    tracing::span!(
-                        parent: &parent_span,
-                        tracing::Level::INFO,
-                        "db_operation",
-                        otel.name = %span_name,
-                        db.system = %metrics.db_system_name,
-                        db.system.name = %metrics.db_system_name,
-                        db.operation.name = %metrics.operation_name,
-                        db.operation = %db_operation,
-                        db.sql.table = %sql_table,
-                        db.collection.name = %collection,
-                        db.namespace = %namespace,
-                        transaction.name = %transaction_name,
-                        transaction.type = %transaction_type,
-                    )
-                }
-            } else {
-                // db.namespaceがない場合（属性を出力しない）
-                if let Some(query_summary) = db_query_summary_str {
-                    tracing::span!(
-                        parent: &parent_span,
-                        tracing::Level::INFO,
-                        "db_operation",
-                        otel.name = %span_name,
-                        db.system = %metrics.db_system_name,
-                        db.system.name = %metrics.db_system_name,
-                        db.operation.name = %metrics.operation_name,
-                        db.operation = %db_operation,
-                        db.sql.table = %sql_table,
-                        db.collection.name = %collection,
-                        db.query.summary = %query_summary,
-                        transaction.name = %transaction_name,
-                        transaction.type = %transaction_type,
-                    )
-                } else {
-                    tracing::span!(
-                        parent: &parent_span,
-                        tracing::Level::INFO,
-                        "db_operation",
-                        otel.name = %span_name,
-                        db.system = %metrics.db_system_name,
-                        db.system.name = %metrics.db_system_name,
-                        db.operation.name = %metrics.operation_name,
-                        db.operation = %db_operation,
-                        db.sql.table = %sql_table,
-                        db.collection.name = %collection,
-                        transaction.name = %transaction_name,
-                        transaction.type = %transaction_type,
-                    )
-                }
-            }
-        } else {
-            // db.sql.tableが決定できなかった場合
-            if let Some(namespace) = &metrics.namespace {
-                // db.namespaceがある場合
-                if let Some(query_summary) = db_query_summary_str {
-                    tracing::span!(
-                        parent: &parent_span,
-                        tracing::Level::INFO,
-                        "db_operation",
-                        otel.name = %span_name,
-                        db.system = %metrics.db_system_name,
-                        db.system.name = %metrics.db_system_name,
-                        db.operation.name = %metrics.operation_name,
-                        db.operation = %db_operation,
-                        db.collection.name = %collection,
-                        db.namespace = %namespace,
-                        db.query.summary = %query_summary,
-                        transaction.name = %transaction_name,
-                        transaction.type = %transaction_type,
-                    )
-                } else {
-                    tracing::span!(
-                        parent: &parent_span,
-                        tracing::Level::INFO,
-                        "db_operation",
-                        otel.name = %span_name,
-                        db.system = %metrics.db_system_name,
-                        db.system.name = %metrics.db_system_name,
-                        db.operation.name = %metrics.operation_name,
-                        db.operation = %db_operation,
-                        db.collection.name = %collection,
-                        db.namespace = %namespace,
-                        transaction.name = %transaction_name,
-                        transaction.type = %transaction_type,
-                    )
-                }
-            } else {
-                // db.namespaceがない場合（属性を出力しない）
-                if let Some(query_summary) = db_query_summary_str {
-                    tracing::span!(
-                        parent: &parent_span,
-                        tracing::Level::INFO,
-                        "db_operation",
-                        otel.name = %span_name,
-                        db.system = %metrics.db_system_name,
-                        db.system.name = %metrics.db_system_name,
-                        db.operation.name = %metrics.operation_name,
-                        db.operation = %db_operation,
-                        db.collection.name = %collection,
-                        db.query.summary = %query_summary,
-                        transaction.name = %transaction_name,
-                        transaction.type = %transaction_type,
-                    )
-                } else {
-                    tracing::span!(
-                        parent: &parent_span,
-                        tracing::Level::INFO,
-                        "db_operation",
-                        otel.name = %span_name,
-                        db.system = %metrics.db_system_name,
-                        db.system.name = %metrics.db_system_name,
-                        db.operation.name = %metrics.operation_name,
-                        db.operation = %db_operation,
-                        db.collection.name = %collection,
-                        transaction.name = %transaction_name,
-                        transaction.type = %transaction_type,
-                    )
-                }
-            }
-        }
-    } else {
-        // collection_nameがない場合
-        if let Some(sql_table) = db_sql_table {
-            // db.sql.tableが決定できた場合
-            if let Some(namespace) = &metrics.namespace {
-                // db.namespaceがある場合
-                if let Some(query_summary) = db_query_summary_str {
-                    tracing::span!(
-                        parent: &parent_span,
-                        tracing::Level::INFO,
-                        "db_operation",
-                        otel.name = %span_name,
-                        db.system = %metrics.db_system_name,
-                        db.system.name = %metrics.db_system_name,
-                        db.operation.name = %metrics.operation_name,
-                        db.operation = %db_operation,
-                        db.sql.table = %sql_table,
-                        db.namespace = %namespace,
-                        db.query.summary = %query_summary,
-                        transaction.name = %transaction_name,
-                        transaction.type = %transaction_type,
-                    )
-                } else {
-                    tracing::span!(
-                        parent: &parent_span,
-                        tracing::Level::INFO,
-                        "db_operation",
-                        otel.name = %span_name,
-                        db.system = %metrics.db_system_name,
-                        db.system.name = %metrics.db_system_name,
-                        db.operation.name = %metrics.operation_name,
-                        db.operation = %db_operation,
-                        db.sql.table = %sql_table,
-                        db.namespace = %namespace,
-                        transaction.name = %transaction_name,
-                        transaction.type = %transaction_type,
-                    )
-                }
-            } else {
-                // db.namespaceがない場合（属性を出力しない）
-                if let Some(query_summary) = db_query_summary_str {
-                    tracing::span!(
-                        parent: &parent_span,
-                        tracing::Level::INFO,
-                        "db_operation",
-                        otel.name = %span_name,
-                        db.system = %metrics.db_system_name,
-                        db.system.name = %metrics.db_system_name,
-                        db.operation.name = %metrics.operation_name,
-                        db.operation = %db_operation,
-                        db.sql.table = %sql_table,
-                        db.query.summary = %query_summary,
-                        transaction.name = %transaction_name,
-                        transaction.type = %transaction_type,
-                    )
-                } else {
-                    tracing::span!(
-                        parent: &parent_span,
-                        tracing::Level::INFO,
-                        "db_operation",
-                        otel.name = %span_name,
-                        db.system = %metrics.db_system_name,
-                        db.system.name = %metrics.db_system_name,
-                        db.operation.name = %metrics.operation_name,
-                        db.operation = %db_operation,
-                        db.sql.table = %sql_table,
-                        transaction.name = %transaction_name,
-                        transaction.type = %transaction_type,
-                    )
-                }
-            }
-        } else {
-            // db.sql.tableが決定できなかった場合
-            if let Some(namespace) = &metrics.namespace {
-                // db.namespaceがある場合
-                if let Some(query_summary) = db_query_summary_str {
-                    tracing::span!(
-                        parent: &parent_span,
-                        tracing::Level::INFO,
-                        "db_operation",
-                        otel.name = %span_name,
-                        db.system = %metrics.db_system_name,
-                        db.system.name = %metrics.db_system_name,
-                        db.operation.name = %metrics.operation_name,
-                        db.operation = %db_operation,
-                        db.namespace = %namespace,
-                        db.query.summary = %query_summary,
-                        transaction.name = %transaction_name,
-                        transaction.type = %transaction_type,
-                    )
-                } else {
-                    tracing::span!(
-                        parent: &parent_span,
-                        tracing::Level::INFO,
-                        "db_operation",
-                        otel.name = %span_name,
-                        db.system = %metrics.db_system_name,
-                        db.system.name = %metrics.db_system_name,
-                        db.operation.name = %metrics.operation_name,
-                        db.operation = %db_operation,
-                        db.namespace = %namespace,
-                        transaction.name = %transaction_name,
-                        transaction.type = %transaction_type,
-                    )
-                }
-            } else {
-                // db.namespaceがない場合（属性を出力しない）
-                if let Some(query_summary) = db_query_summary_str {
-                    tracing::span!(
-                        parent: &parent_span,
-                        tracing::Level::INFO,
-                        "db_operation",
-                        otel.name = %span_name,
-                        db.system = %metrics.db_system_name,
-                        db.system.name = %metrics.db_system_name,
-                        db.operation.name = %metrics.operation_name,
-                        db.operation = %db_operation,
-                        db.query.summary = %query_summary,
-                        transaction.name = %transaction_name,
-                        transaction.type = %transaction_type,
-                    )
-                } else {
-                    tracing::span!(
-                        parent: &parent_span,
-                        tracing::Level::INFO,
-                        "db_operation",
-                        otel.name = %span_name,
-                        db.system = %metrics.db_system_name,
-                        db.system.name = %metrics.db_system_name,
-                        db.operation.name = %metrics.operation_name,
-                        db.operation = %db_operation,
-                        transaction.name = %transaction_name,
-                        transaction.type = %transaction_type,
-                    )
-                }
-            }
-        }
-    }
+        // queryとquery_summaryは常に設定されている（data_service.rsの使用パターン）
+        let query_summary = db_query_summary_str.expect("db.query.summary must be set");
+        let query = db_query_str.expect("db.statement must be set");
+        
+        tracing::span!(
+            parent: &parent_span,
+            tracing::Level::INFO,
+            "db_operation",
+            otel.name = %span_name,
+            otel.kind = "client",
+            db.system = %metrics.db_system_name,
+            db.query.summary = %query_summary,
+            db.statement = %query,
+        )
     });
     // guardを明示的に保持（関数の終了まで有効）
     let _enter = span.enter();
@@ -534,7 +283,7 @@ where
     // db.operationは規約に従って決定された値を使用（db.operation.nameを優先、なければsummaryから抽出）
     let mut attributes = vec![
         KeyValue::new("db.system", metrics.db_system_name.clone()),
-        KeyValue::new("db.system.name", metrics.db_system_name.clone()),
+        //KeyValue::new("db.system.name", metrics.db_system_name.clone()),
         KeyValue::new("db.operation", db_operation.clone()),
         KeyValue::new("db.operation.name", metrics.operation_name.clone()),
         KeyValue::new("transaction.name", transaction_name.clone()),

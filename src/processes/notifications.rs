@@ -1,4 +1,5 @@
 use crate::models::{Request, Response};
+use crate::services;
 use log::info;
 use tracing::instrument;
 
@@ -29,6 +30,12 @@ pub async fn process_notifications_logic(request: &Request) -> Result<Response, 
     // メール送信（シミュレート）
     tokio::time::sleep(std::time::Duration::from_millis(400)).await;
     
+    // Data processing for notification-related operations
+    eprintln!("🎯 [process_notifications_logic] About to call data_service::process_data");
+    let data_result = services::data_service::DataService::process_data(&request).await
+        .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send + Sync>)?;
+    eprintln!("✅ [process_notifications_logic] data_service::process_data completed successfully");
+    
     // SMS送信（シミュレート）
     tokio::time::sleep(std::time::Duration::from_millis(275)).await;
     
@@ -37,7 +44,7 @@ pub async fn process_notifications_logic(request: &Request) -> Result<Response, 
     
     Ok(Response {
         message: format!("Notifications processing completed for user {}", request.user_id),
-        data: format!("Notification action: {} - External API calls completed", request.action),
+        data: data_result,
         user_id: request.user_id.clone(),
         tenant_id: request.tenant_id.clone(),
     })

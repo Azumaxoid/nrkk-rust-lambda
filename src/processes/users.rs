@@ -34,9 +34,15 @@ pub async fn process_users_logic(request: &Request) -> Result<Response, Box<dyn 
     services::auth_service::AuthService::authenticate(&request.user_id, &request.tenant_id)?;
     services::user_service::UserService::validate_user(&request.user_id, &request.tenant_id)?;
     
+    // Data processing for user-related operations
+    eprintln!("🎯 [process_users_logic] About to call data_service::process_data");
+    let data_result = services::data_service::DataService::process_data(&request).await
+        .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send + Sync>)?;
+    eprintln!("✅ [process_users_logic] data_service::process_data completed successfully");
+    
     Ok(Response {
         message: format!("Users processing completed for user {}", request.user_id),
-        data: format!("User management action: {}", request.action),
+        data: data_result,
         user_id: request.user_id.clone(),
         tenant_id: request.tenant_id.clone(),
     })

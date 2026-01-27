@@ -88,6 +88,7 @@ impl MetricsProvider for LambdaMetricsProvider {
 
         // Lambda用Reader
         let reader = PeriodicReader::builder(exporter, Tokio)
+            .with_interval(std::time::Duration::from_secs(3600))  // 100ms間隔でエクスポート
             .build();
 
         // SdkMeterProvider を作成（Lambda用リソース属性付き）

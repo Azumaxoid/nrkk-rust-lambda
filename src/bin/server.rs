@@ -119,12 +119,12 @@ async fn main() {
     fields(
         http.request.method = "POST",
         http.route = "/",
+        otel.kind = "server",
         user.id = %request.user_id,
         tenant.id = %request.tenant_id,
         action = %request.action,
         http.response.status_code = tracing::field::Empty,
         result = tracing::field::Empty,
-        transaction.name = tracing::field::Empty
     )
 )]
 #[axum::debug_handler]
@@ -173,11 +173,12 @@ async fn handle_request(
     fields(
         http.request.method = "POST",
         http.route = "/users",
+        otel.kind = "server",
         user.id = %request.user_id,
         tenant.id = %request.tenant_id,
         action = %request.action,
         http.response.status_code = tracing::field::Empty,
-        result = tracing::field::Empty
+        result = tracing::field::Empty,
     )
 )]
 #[axum::debug_handler]
@@ -231,7 +232,6 @@ async fn handle_users_request(
         action = %request.action,
         http.response.status_code = tracing::field::Empty,
         result = tracing::field::Empty,
-        transaction.name = tracing::field::Empty,
         otel.kind = "server"
     )
 )]
@@ -286,7 +286,8 @@ async fn handle_orders_request(
         action = %request.action,
         http.response.status_code = tracing::field::Empty,
         result = tracing::field::Empty,
-        transaction.name = tracing::field::Empty,
+        transaction.name = "POST /analytics",
+        transaction.type = "web",
         otel.kind = "server"
     )
 )]
@@ -345,7 +346,8 @@ async fn handle_analytics_request(
         action = %request.action,
         http.response.status_code = tracing::field::Empty,
         result = tracing::field::Empty,
-        transaction.name = tracing::field::Empty,
+        transaction.name = "POST /notifications",
+        transaction.type = "web",
         otel.kind = "server"
     )
 )]
@@ -404,7 +406,8 @@ async fn handle_notifications_request(
         action = %request.action,
         http.response.status_code = tracing::field::Empty,
         result = tracing::field::Empty,
-        transaction.name = tracing::field::Empty,
+        transaction.name = "POST /admin",
+        transaction.type = "web",
         otel.kind = "server"
     )
 )]
@@ -413,9 +416,6 @@ async fn handle_admin_request(
     Json(request): Json<Request>
 ) -> ResponseJson<Value> {
     let start_time = std::time::Instant::now();
-    
-    // transaction.nameを設定
-    tracing::Span::current().record("transaction.name", "WebTransaction/server/POST /admin");
 
     info!("🔐 Handling admin request for user: {}", request.user_id);
     
@@ -464,6 +464,8 @@ async fn handle_admin_request(
         http.route = "/health",
         http.response.status_code = 200,
         result = "success",
+        transaction.name = "GET /health",
+        transaction.type = "web",
         otel.kind = "server"
     )
 )]

@@ -36,12 +36,18 @@ pub async fn process_orders_logic(request: &Request) -> Result<Response, Box<dyn
     // 支払い処理（シミュレート）
     tokio::time::sleep(std::time::Duration::from_millis(700)).await;
     
+    // Data processing for order-related operations
+    eprintln!("🎯 [process_orders_logic] About to call data_service::process_data");
+    let data_result = services::data_service::DataService::process_data(&request).await
+        .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send + Sync>)?;
+    eprintln!("✅ [process_orders_logic] data_service::process_data completed successfully");
+    
     // 配送手配（シミュレート）
     tokio::time::sleep(std::time::Duration::from_millis(400)).await;
     
     Ok(Response {
         message: format!("Order processing completed for user {}", request.user_id),
-        data: format!("Order action: {} - Heavy processing completed", request.action),
+        data: data_result,
         user_id: request.user_id.clone(),
         tenant_id: request.tenant_id.clone(),
     })

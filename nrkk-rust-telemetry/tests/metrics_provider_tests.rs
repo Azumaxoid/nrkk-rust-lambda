@@ -17,7 +17,7 @@ async fn test_standard_metrics_provider_creation() {
     assert!(result.is_ok(), "Standard metrics provider should initialize successfully");
     
     // Test metrics recording
-    provider.record_request_metrics("/test", "GET", 200, 123.45);
+    provider.record_request_metrics("/test", "GET", 200, 123.45, None);
     provider.record_custom_metric("test_metric", 42.0, vec![KeyValue::new("key", "value")]);
     provider.record_active_requests("POST", true);
     provider.record_body_size("/test", "POST", 1024, 2048);
@@ -41,9 +41,8 @@ async fn test_lambda_metrics_provider_creation() {
     assert!(result.is_ok(), "Lambda metrics provider should initialize successfully");
     
     // Test metrics recording
-    provider.record_request_metrics("/lambda-test", "POST", 201, 67.89);
+    provider.record_request_metrics("/lambda-test", "POST", 201, 67.89, None);
     provider.record_custom_metric("lambda_metric", 100.0, vec![
-        KeyValue::new("faas.execution", "lambda"),
         KeyValue::new("custom", "value")
     ]);
     provider.record_active_requests("GET", false);
@@ -68,7 +67,7 @@ async fn test_metrics_provider_error_handling() {
     let provider = TelemetryFactory::create_metrics_provider(EnvironmentType::Standard, &config);
     
     // Test that operations don't panic with edge case values
-    provider.record_request_metrics("", "", 0, 0.0);
+    provider.record_request_metrics("", "", 0, 0.0, None);
     provider.record_custom_metric("", f64::NAN, vec![]);
     provider.record_active_requests("", true);
     provider.record_active_requests("", false);
@@ -96,9 +95,11 @@ async fn test_comprehensive_metrics_recording() {
     // Test all metric types
     
     // HTTP request metrics
-    provider.record_request_metrics("/api/users", "GET", 200, 150.5);
-    provider.record_request_metrics("/api/posts", "POST", 201, 89.3);
-    provider.record_request_metrics("/api/error", "GET", 500, 1200.0);
+    provider.record_request_metrics("/api/users", "GET", 200, 150.5, None);
+    provider.record_request_metrics("/api/posts", "POST", 201, 89.3, None);
+    // Test error case with error information
+    let test_error = std::io::Error::new(std::io::ErrorKind::Other, "Test error");
+    provider.record_request_metrics("/api/error", "GET", 500, 1200.0, Some(&test_error));
     
     // Custom metrics
     provider.record_custom_metric("business_metric", 42.0, vec![
@@ -137,14 +138,14 @@ async fn test_lambda_specific_metrics() {
     // Test Lambda-specific scenarios
     
     // Cold start simulation
-    provider.record_request_metrics("/handler", "POST", 200, 2500.0); // Cold start - longer duration
+    provider.record_request_metrics("/handler", "POST", 200, 2500.0, None); // Cold start - longer duration
     provider.record_custom_metric("cold_start", 1.0, vec![
         KeyValue::new("function_name", "my-lambda"),
         KeyValue::new("runtime", "rust")
     ]);
     
     // Warm invocation
-    provider.record_request_metrics("/handler", "POST", 200, 50.0); // Warm - faster
+    provider.record_request_metrics("/handler", "POST", 200, 50.0, None); // Warm - faster
     provider.record_custom_metric("warm_invocation", 1.0, vec![
         KeyValue::new("function_name", "my-lambda")
     ]);

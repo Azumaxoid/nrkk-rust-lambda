@@ -71,10 +71,10 @@ impl DataService {
         
         // クエリサマリーを設定
         let query_summary = match operation_name {
-            "SELECT" => format!("SELECT from {}", collection_name.unwrap_or("unknown")),
-            "INSERT" => format!("INSERT into {}", collection_name.unwrap_or("unknown")),
+            "SELECT" => format!("SELECT {}", collection_name.unwrap_or("unknown")),
+            "INSERT" => format!("INSERT {}", collection_name.unwrap_or("unknown")),
             "UPDATE" => format!("UPDATE {}", collection_name.unwrap_or("unknown")),
-            "DELETE" => format!("DELETE from {}", collection_name.unwrap_or("unknown")),
+            "DELETE" => format!("DELETE {}", collection_name.unwrap_or("unknown")),
             _ => format!("{} operation", operation_name),
         };
         metrics = metrics.with_query_summary(query_summary);
@@ -98,8 +98,9 @@ impl DataService {
         let tenant_id = request.tenant_id.clone();
         
         // データベース操作の計装情報を作成
-        let mut metrics = Self::create_db_metrics("SELECT", Some("data"));
-        metrics = metrics.with_query_summary("SELECT from data");
+        let metrics = DbOperationMetrics::new("select")
+            .with_query("SELECT * FROM data WHERE user_id = $1 AND tenant_id = $2")
+            .with_query_summary("SELECT data");
         
         // instrument_db_operationを使ってデータベース操作を計装
         let result = instrument_db_operation(metrics, async move {
@@ -146,13 +147,14 @@ impl DataService {
     )]
     async fn create_data(request: &Request) -> Result<String, AppError> {
         // データベース操作の計装情報を作成
-        let mut metrics = Self::create_db_metrics("INSERT", Some("data"));
-        metrics = metrics.with_query_summary("INSERT into data");
+        let metrics = DbOperationMetrics::new("insert")
+            .with_query("INSERT INTO data (user_id, tenant_id, data) VALUES ($1, $2, $3)")
+            .with_query_summary("INSERT data");
         
         // instrument_db_operationを使ってデータベース操作を計装
         let result = instrument_db_operation(metrics, async {
             // データベースアクセスを模擬（300ms待機）
-            tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
             
             if let Some(data) = &request.data {
                 Ok(format!("Created {} items", data.len()))
@@ -173,13 +175,14 @@ impl DataService {
     )]
     async fn update_data(request: &Request) -> Result<String, AppError> {
         // データベース操作の計装情報を作成
-        let mut metrics = Self::create_db_metrics("UPDATE", Some("data"));
-        metrics = metrics.with_query_summary("UPDATE data");
+        let metrics = DbOperationMetrics::new("update")
+            .with_query("UPDATE data SET data = $1, updated_at = NOW() WHERE user_id = $2 AND tenant_id = $3")
+            .with_query_summary("UPDATE data");
         
         // instrument_db_operationを使ってデータベース操作を計装
         let result = instrument_db_operation(metrics, async {
             // データベースアクセスを模擬（300ms待機）
-            tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
             
             Ok(format!("Updated data for user: {}", request.user_id))
         }).await;
@@ -196,13 +199,14 @@ impl DataService {
     )]
     async fn delete_data(request: &Request) -> Result<String, AppError> {
         // データベース操作の計装情報を作成
-        let mut metrics = Self::create_db_metrics("DELETE", Some("data"));
-        metrics = metrics.with_query_summary("DELETE from data");
+        let metrics = DbOperationMetrics::new("delete")
+            .with_query("DELETE FROM data WHERE user_id = $1 AND tenant_id = $2")
+            .with_query_summary("DELETE data");
         
         // instrument_db_operationを使ってデータベース操作を計装
         let result = instrument_db_operation(metrics, async {
             // データベースアクセスを模擬（300ms待機）
-            tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
             
             Ok(format!("Deleted data for user: {}", request.user_id))
         }).await;

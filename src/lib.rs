@@ -120,8 +120,6 @@ pub async fn flush_telemetry_immediately() {
     
     // 現在のスパンに即座送信フラグを追加
     let span = tracing::Span::current();
-    span.record("telemetry.flush", "immediate");
-    span.record("telemetry.priority", "high");
     
     // Lambda環境でグローバルTelemetryManagerが利用可能な場合、実際のforce_flushを実行
     if let Some(manager) = GLOBAL_TELEMETRY_MANAGER.get() {

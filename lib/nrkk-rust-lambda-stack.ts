@@ -64,6 +64,8 @@ export class NrkkRustLambdaStack extends cdk.Stack {
         // OTEL_TRACES_SAMPLER_ARG: '1.0',
         OTEL_BSP_MAX_EXPORT_BATCH_SIZE: '256',
         OTEL_BSP_EXPORT_TIMEOUT: '1000',
+        
+        // データベース設定（SQLiteはLambda環境では使用不可のため削除）
       },
       logRetention: logs.RetentionDays.ONE_WEEK,
     });
@@ -80,9 +82,9 @@ export class NrkkRustLambdaStack extends cdk.Stack {
     });
 
     // Lambda統合の作成（プロキシ統合）
+    // プロキシ統合では、リクエストをそのままLambdaに転送するため、requestTemplatesは不要
     const lambdaIntegration = new apigateway.LambdaIntegration(rustLambda, {
       proxy: true,
-      requestTemplates: { 'application/json': '{ "statusCode": "200" }' },
     });
 
     // プロキシリソースの作成（全てのパスをLambda関数に転送）
