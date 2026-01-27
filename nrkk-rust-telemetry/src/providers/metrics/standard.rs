@@ -11,18 +11,6 @@ use crate::error::TelemetryError;
 use crate::providers::span::get_error_type_name;
 use super::{MetricsProvider, MetricsStats};
 
-/// 現在のトレースからtransaction.nameを取得するヘルパー関数
-/// 
-/// 注: 現在は暫定的な実装で、Layerでextensionsに保存されたtransaction.nameを
-/// 取得する実装は将来追加予定です。
-fn get_transaction_name_from_current_trace() -> Option<String> {
-    // 暫定的な実装: Layerでextensionsに保存されたtransaction.nameを取得する実装は
-    // tracing_subscriberのregistryが必要なため、将来実装予定
-    // 現在はNoneを返すが、Layerでtransaction.nameが伝播される場合は、
-    // メトリクス側でも自動的に追加される
-    None
-}
-
 /// 標準メトリクスプロバイダー（OpenTelemetry 0.31.0統合）
 /// Delta temporality対応: OpenTelemetry 0.31.0では、メトリクスはデフォルトでdelta temporalityを使用します
 pub struct StandardMetricsProvider {
@@ -354,19 +342,6 @@ impl MetricsProvider for StandardMetricsProvider {
             stats.custom_metrics_count += 1;
         }
 
-        // 現在のトレースからtransaction.nameを取得して属性に追加
-        let mut attributes_with_tx_name = attributes;
-        /*
-        // transaction.nameが既に属性に含まれていない場合、現在のトレースから取得
-        let has_tx_name = attributes_with_tx_name.iter()
-            .any(|kv| kv.key.as_str() == "transaction.name");
-        
-        if !has_tx_name {
-            if let Some(tx_name) = get_transaction_name_from_current_trace() {
-                attributes_with_tx_name.push(KeyValue::new("transaction.name", tx_name));
-            }
-        }
-        */
         // OpenTelemetry instruments に記録（Delta temporality）
         let meter = opentelemetry::global::meter("nrkk-rust-telemetry");
         
@@ -377,7 +352,7 @@ impl MetricsProvider for StandardMetricsProvider {
             .with_unit("s")
             .build();
         
-        duration_histogram.record(duration_secs, &attributes_with_tx_name);
+        duration_histogram.record(duration_secs, &attributes);
         
         tracing::warn!(
             duration_secs = duration_secs,

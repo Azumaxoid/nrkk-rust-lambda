@@ -53,35 +53,7 @@ impl DataService {
         eprintln!("✅ [process_data] Completed for action: {} (success: {})", request.action, result.is_ok());
         result
     }
-    
-    /// データベースURLを取得（SQLite削除によりモック実装）
-    fn get_database_url() -> String {
-        // SQLiteはLambda環境では使用不可のため、モック実装
-        "Unknown://database".to_string()
-    }
-    
-    /// データベース操作の計装情報を作成
-    fn create_db_metrics(operation_name: &str, collection_name: Option<&str>) -> DbOperationMetrics {
-        let database_url = Self::get_database_url();
-        let mut metrics = DbOperationMetrics::from_database_url(operation_name, &database_url);
         
-        if let Some(collection) = collection_name {
-            metrics = metrics.with_collection(collection);
-        }
-        
-        // クエリサマリーを設定
-        let query_summary = match operation_name {
-            "SELECT" => format!("SELECT {}", collection_name.unwrap_or("unknown")),
-            "INSERT" => format!("INSERT {}", collection_name.unwrap_or("unknown")),
-            "UPDATE" => format!("UPDATE {}", collection_name.unwrap_or("unknown")),
-            "DELETE" => format!("DELETE {}", collection_name.unwrap_or("unknown")),
-            _ => format!("{} operation", operation_name),
-        };
-        metrics = metrics.with_query_summary(query_summary);
-        
-        metrics
-    }
-    
     #[instrument(
         name = "data_service.get_data",
         fields(
