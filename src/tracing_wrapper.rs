@@ -90,10 +90,6 @@ where
                 otel.name = %span_name,
                 http.method = %req.payload.http_method,
                 http.route = %req.payload.path,
-                transaction.name = %transaction_name,
-                transactionName = %transaction_name,
-                transaction.type = "Web",
-                transactionType = "Web",
                 cloud.account.id = %req.context.invoked_function_arn.split(':').nth(4).unwrap_or("unknown"),
                 cloud.region = %std::env::var("AWS_REGION").unwrap_or_else(|_| "unknown".to_string()),
                 service.name = %service_name,
@@ -102,9 +98,6 @@ where
             );
             
             async move {
-                // transaction.nameとtransaction.typeをtask_localに保存
-                transaction_context::set_transaction_name(transaction_name.clone());
-                transaction_context::set_transaction_type("Web".to_string());
                 
                 info!("🎯 Custom ROOT span created for Lambda invocation (no parent)");
                 info!("📊 Span attributes: {} | {}", span_name, transaction_name);

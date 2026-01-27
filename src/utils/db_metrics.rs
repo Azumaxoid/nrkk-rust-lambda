@@ -282,14 +282,9 @@ where
     // メトリクス属性を構築
     // db.operationは規約に従って決定された値を使用（db.operation.nameを優先、なければsummaryから抽出）
     let mut attributes = vec![
-        KeyValue::new("db.system", metrics.db_system_name.clone()),
-        //KeyValue::new("db.system.name", metrics.db_system_name.clone()),
+        KeyValue::new("db.system.name", metrics.db_system_name.clone()),
         KeyValue::new("db.operation", db_operation.clone()),
         KeyValue::new("db.operation.name", metrics.operation_name.clone()),
-        KeyValue::new("transaction.name", transaction_name.clone()),
-        KeyValue::new("transaction.type", transaction_type.clone()),
-        KeyValue::new("transactionName", transaction_name.clone()),
-        KeyValue::new("transactionType", transaction_type.clone()),
     ];
 
     // 条件付き必須属性

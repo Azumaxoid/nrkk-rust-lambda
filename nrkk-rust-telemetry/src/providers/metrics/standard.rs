@@ -182,8 +182,6 @@ impl MetricsProvider for StandardMetricsProvider {
             KeyValue::new("http.request.method", method.to_string()),
             KeyValue::new("http.route", endpoint.to_string()),
             KeyValue::new("http.status_code", status_code.to_string()),
-            KeyValue::new("transaction.type", "Web"), 
-            KeyValue::new("transaction.name", format!("WebTransaction/server/{} {}", method.to_string(), endpoint.to_string())),
         ];
 
         // エラーの場合、error.type属性を追加
@@ -310,8 +308,6 @@ impl MetricsProvider for StandardMetricsProvider {
             KeyValue::new("http.method", method.to_string()),
             KeyValue::new("http.request.method", method.to_string()),
             KeyValue::new("http.route", endpoint.to_string()),
-            KeyValue::new("transaction.type", "Web"), 
-            KeyValue::new("transaction.name", format!("WebTransaction/server/{} {}", method.to_string(), endpoint.to_string())),
         ];
 
         let meter = opentelemetry::global::meter("nrkk-rust-telemetry");
@@ -360,7 +356,7 @@ impl MetricsProvider for StandardMetricsProvider {
 
         // 現在のトレースからtransaction.nameを取得して属性に追加
         let mut attributes_with_tx_name = attributes;
-        
+        /*
         // transaction.nameが既に属性に含まれていない場合、現在のトレースから取得
         let has_tx_name = attributes_with_tx_name.iter()
             .any(|kv| kv.key.as_str() == "transaction.name");
@@ -370,7 +366,7 @@ impl MetricsProvider for StandardMetricsProvider {
                 attributes_with_tx_name.push(KeyValue::new("transaction.name", tx_name));
             }
         }
-
+        */
         // OpenTelemetry instruments に記録（Delta temporality）
         let meter = opentelemetry::global::meter("nrkk-rust-telemetry");
         
