@@ -5,7 +5,6 @@
 pub mod config;
 pub mod error;
 pub mod factory;
-pub mod layers;
 pub mod manager;
 pub mod providers;
 

@@ -1,5 +1,5 @@
 [workspace]
-members = [".", "nrkk-rust-telemetry"]
+members = [".", "nrkk-rust-telemetry", "nrkk-rust-lambda-macro"]
 
 [package]
 name = "nrkk-rust-lambda"
@@ -42,6 +42,9 @@ futures = "0.3"
 
 # Telemetry crates (internal)
 nrkk-rust-telemetry = { path = "./nrkk-rust-telemetry" }
+
+# Macro crates (internal)
+nrkk-rust-lambda-macro = { path = "./nrkk-rust-lambda-macro" }
 
 # Database dependencies (removed SQLite support for Lambda compatibility)
 url = "2.5"  # Used for parsing database URLs in db_metrics

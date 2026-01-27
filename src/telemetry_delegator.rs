@@ -3,6 +3,9 @@
 
 use std::sync::{Arc, OnceLock};
 
+// Re-export KeyValue for convenience (allows other modules to avoid direct dependency on nrkk-rust-telemetry)
+pub use nrkk_rust_telemetry::KeyValue;
+
 // グローバルマネージャー
 static GLOBAL_RUST_TELEMETRY_MANAGER: OnceLock<Arc<nrkk_rust_telemetry::TelemetryManager>> = OnceLock::new();
 

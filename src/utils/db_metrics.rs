@@ -3,10 +3,8 @@
 //! OpenTelemetry Semantic Conventions v1.33.0に準拠したデータベース操作の計装を提供します。
 //! https://github.com/open-telemetry/semantic-conventions/blob/v1.33.0/docs/database/database-metrics.md
 
-use nrkk_rust_telemetry::KeyValue;
 use std::time::Instant;
-use crate::telemetry_delegator;
-use crate::transaction_context;
+use crate::telemetry_delegator::{self, KeyValue};
 
 /// データベース操作の計装情報
 pub struct DbOperationMetrics {
@@ -224,20 +222,14 @@ where
     // 親スパンを明示的に指定して、親子関係を確実にする
     let parent_span = tracing::Span::current();
     
-    // transaction.nameとtransaction.typeをtask_localから取得
-    let transaction_name = transaction_context::get_transaction_name().unwrap_or_default();
-    let transaction_type = transaction_context::get_transaction_type().unwrap_or_default();
-    
-    // db.query.summaryをOption<&str>に変換（Noneの場合は属性を出力しないため）
-    let db_query_summary_str = metrics.query_summary.as_deref();
-    
-    // db.statement用のクエリ文を取得（Noneの場合は属性を出力しないため）
-    let db_query_str = metrics.query.as_deref();
+    // queryとquery_summaryは常に設定されている（data_service.rsの使用パターン）
+    let query_summary = metrics.query_summary.as_ref().expect("db.query.summary must be set");
+    let query = metrics.query.as_ref().expect("db.statement must be set");
     
     // metricTimesliceNameを構築: Datastore/statement/${db.collection.name}/${db.sql.table}/${db.operation}
     let collection_name_for_metric = metrics.collection_name.as_deref().unwrap_or("unknown");
     let sql_table_for_metric = db_sql_table.unwrap_or("unknown");
-    let metric_timeslice_name = format!("Datastore/statement/{}/{}/{}", collection_name_for_metric, sql_table_for_metric, db_operation);
+    let _metric_timeslice_name = format!("Datastore/statement/{}/{}/{}", collection_name_for_metric, sql_table_for_metric, db_operation);
     
     // parent_spanをコンテキストとして設定してからspanを作成
     // 注意: tracingマクロはspan nameに定数リテラルを要求するため、
@@ -248,10 +240,6 @@ where
     // data_service.rsからの呼び出しでは、常にqueryとquery_summaryが設定されているため、
     // 条件分岐を簡略化して単一のspan作成に統一
     let span = parent_span.in_scope(|| {
-        // queryとquery_summaryは常に設定されている（data_service.rsの使用パターン）
-        let query_summary = db_query_summary_str.expect("db.query.summary must be set");
-        let query = db_query_str.expect("db.statement must be set");
-        
         tracing::span!(
             parent: &parent_span,
             tracing::Level::INFO,
@@ -318,9 +306,8 @@ where
         attributes.push(KeyValue::new("network.peer.port", peer_port));
     }
 
-    if let Some(query_summary) = &metrics.query_summary {
-        attributes.push(KeyValue::new("db.query.summary", query_summary.clone()));
-    }
+    // query_summaryは常に設定されている（data_service.rsの使用パターン）
+    attributes.push(KeyValue::new("db.query.summary", query_summary.clone()));
 
     // duration属性を追加
     attributes.push(KeyValue::new("duration", duration_secs));

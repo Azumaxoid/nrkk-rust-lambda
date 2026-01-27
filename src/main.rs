@@ -1,15 +1,15 @@
-use lambda_runtime::{run, Error, LambdaEvent};
+use lambda_runtime::{run, service_fn, Error, LambdaEvent};
 use nrkk_rust_lambda::{init_lambda_telemetry, flush_telemetry_immediately, record_request_metrics, processes};
 use nrkk_rust_lambda::models::{Request, ApiGatewayRequest, ApiGatewayResponse};
 use log::{info, debug, error};
 use tracing::instrument;
 use std::collections::HashMap;
 
-mod tracing_wrapper;
-use tracing_wrapper::{TracingWrapper, RawHandler};
-
 // telemetry_delegatorからrecord_error_in_spanをインポート
 use nrkk_rust_lambda::telemetry_delegator::record_error_in_span;
+
+// マクロクレートからlambda_handlerマクロをインポート
+use nrkk_rust_lambda_macro::lambda_handler;
 
 #[tokio::main]
 async fn main() -> Result<(), Error> {
@@ -43,9 +43,10 @@ async fn main() -> Result<(), Error> {
     eprintln!("🔍 Telemetry initialization completed");
     info!("🚀 Lambda function initialized with delegator telemetry!!");
 
-    run(TracingWrapper::new(RawHandler::new(|req| Box::pin(function_handler(req))))).await
+    run(service_fn(function_handler)).await
 }
 
+#[lambda_handler]
 pub async fn function_handler(event: LambdaEvent<ApiGatewayRequest>) -> Result<ApiGatewayResponse, Error> {
     let (api_request, context) = event.into_parts();
     let _event = LambdaEvent::new(api_request.clone(), context.clone());
