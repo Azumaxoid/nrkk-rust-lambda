@@ -4,7 +4,6 @@ pub mod errors;
 pub mod utils;
 pub mod telemetry_delegator;
 pub mod processes;
-pub mod transaction_context;
 
 use models::{Request, Response};
 use log::{debug, error};
